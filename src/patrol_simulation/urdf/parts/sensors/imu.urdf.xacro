@@ -1,8 +1,48 @@
 <?xml version="1.0"?>
 <robot name="imu_gazebo_module" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
+  <xacro:arg name="imu_bias" default="true"/>
+
+  <!--
+    imu_gyro_stddev: 陀螺三轴共用白噪声标准差，单位 rad/s。[2026-11-28 T1 组]
+      值来源：ICM-42670-P DS-000451 p10 Table 1 陀螺 ND = 0.007 deg/s/sqrt(Hz)。
+        sigma = ND * sqrt(f_s/2)，f_s=50 -> 0.007*5 = 0.035 deg/s = 6.11e-4 rad/s。
+        带宽取 f_s/2 因 50 Hz 采样无混叠上限即 25 Hz；按 f_s 算会偏大 sqrt(2)=1.41 倍。
+      为什么做成 arg 而不是三个硬编码常数：T1 需放大到 0.01 做单变量验证，还原后
+        必须可 grep 自证。实测放大后 z 轴 stdev=1.0195e-2（预期 1.0059e-2，差 +1.35%），
+        反解注入分量 1.0137e-2，证明 stddev 字段确被 ImuSensor 读取，现已还原。
+      为什么必须还原：0.01 是零偏 1.745e-2 的 57%、z 轴物理抖动 1.0866e-3 的 9.2 倍，
+        会让 T3 主变量从零偏变成噪声，且 0.01 无规格书出处。
+      生效条件：launch 的 xacro 命令不转发 arg（gazebo_test.launch.py L16），故默认值
+        即运行时唯一生效值；install 下该文件是符号链接，改 src 后重启 Gazebo 即生效，
+        无需 colcon build。
+      改掉会怎样：只改 /imu 三轴数值，不动 update_rate（仍 50 Hz）与 TF；/imu 现无
+        消费者（EKF 未接线），不影响已有基线。
+  -->
+  <xacro:arg name="imu_gyro_stddev" default="0.000611"/>
+
   <xacro:property name="imu_size" value="0.015"/>
   <xacro:property name="imu_mass" value="0.02"/>
+
+  <!--
+    imu_gyro_mean: 陀螺零偏，随 imu_bias 开关切换。[2026-11-28 T1 组]
+      取值 0.01745 rad/s = 1 deg/s，规格参照、非实测；本仓库无实物 IMU。
+      为什么做成开关：T3 要跑三组（不用 IMU / 只噪声 / 噪声+零偏），开关可一次编译
+        覆盖三组，每组仍是单变量差异。默认 true 使基线即「最差工况」。
+      为什么用 xacro:if 而非三元表达式（实测推翻首版）：首版 value="${0.01745 if
+        imu_bias_str=='true' else 0.0}" 静默展开为 0.0。根因是 xacro 取 property
+        值时对字符串做字面量求值（xacro/__init__.py L328 _eval_literal、L339 依次
+        试 int/float/get_boolean_value），"true" 被转成 Python 布尔 True，与字符串
+        'true' 比较恒为 False。xacro:if（L978 走 get_boolean_value）对 "true"/"1"
+        判真、"false"/"0" 判假，非法值直接抛异常，属显式失败；L986 的 eval_all 使
+        块内 property 在块外可见，故可先置 0.0 再覆盖。
+      回退判据：展开后陀螺三轴 mean 非 0.01745，或传 imu_bias:=false 时仍为 0.01745，
+        即本段未生效。
+  -->
+  <xacro:property name="imu_gyro_mean" value="0.0"/>
+  <xacro:if value="$(arg imu_bias)">
+    <xacro:property name="imu_gyro_mean" value="0.01745"/>
+  </xacro:if>
 
   <link name="imu_link">
     <visual>
@@ -36,6 +76,72 @@
       <always_on>true</always_on>
       <update_rate>50</update_rate>
       <visualize>true</visualize>
+
+      <!--
+        [2026-11-29 T1 组 · 更正] 下方「前提（运行时已确认）」一段已被实测推翻，
+          保留原文作为负结果记录，不改写。
+          实测事实：`ros2 topic info /imu -v` 显示 /imu 的唯一发布者就是
+            gazebo_ros_imu_controller，其填出的协方差逐位等于本块 stddev 的平方：
+            陀螺 6.11e-4^2 = 3.733e-7、加计 4.90e-3^2 = 2.401e-5。
+          机理：/opt/ros/humble/include/gazebo_ros/utils.hpp 的 NoiseVariance，
+            Gaussian 返回 stddev 的平方、no noise 返回 0、custom 返回 -1。
+            本块只声明了 angular_velocity 与 linear_acceleration 的 noise，
+            orientation 没有 noise 块，故走 no noise 分支返回 0。
+          推翻的结论（三条）：
+            1) 「插件不填协方差、与 <noise> 完全解耦」不成立；
+            2) 由 R=0 推出「先补协方差再加噪声」的顺序约束在本环境不成立，
+               K 退化窗口期不存在，该预注册陷阱不会触发；
+            3) 协方差不由本块「解耦」，而是由本块的 stddev 直接决定，故改 stddev
+               会同时改数值与协方差，二者不能分开验证。
+          仍然成立的部分：插件只按 SDF 填白噪声方差，不含接触求解器带来的物理抖动。
+            实测静置总 stdev 1.0866e-3 rad/s，方差 1.1807e-6，对本块配置的 3.733e-7
+            是 3.16 倍。故 imu_covariance_fix 仍需要，但职责从「补缺失的协方差」
+            改为「用实测方差覆盖被低估的协方差」。
+          生效条件：本文件属 patrol_simulation，install 下是构建副本而非符号链接
+            （依据 ekf_test.launch.py 的既有注记），改完必须
+            colcon build 加上只构建 patrol_simulation 包的选项，然后重启 Gazebo 才生效；
+            本段仅注释，不改运行行为。
+      -->
+      <!--
+        [2026-11-28 H 组 · T1] IMU 噪声。原「前提」段如下，已被 2026-11-29 实测推翻，
+          仅作负结果保留，勿据此设计实验。
+        前提（运行时已确认）：gazebo_ros_imu_sensor 不填 *_covariance（保持 0），
+          与 SDF <noise> 解耦。故本块只改数值，协方差由 patrol_odom_tf 的
+          imu_covariance_fix 节点旁路补。顺序不可反：只加噪声不补协方差时
+          R=0，K = P*Ht*(H*P*Ht+R)^-1 退化为 1，噪声被当完美测量全量灌入，
+          结果比不加噪声更差。
+        量级换算（可复算）：ICM-42670-P DS-000451，陀螺 p10 Table 1
+          ND=0.007 deg/s/sqrt(Hz)，加计 p11 Table 2 ND=100 micro-g/sqrt(Hz)。
+          sigma = ND*sqrt(f_s/2)，f_s=50 -> sqrt(25)=5：
+            陀螺 0.007*5 = 0.035 deg/s = 6.11e-4 rad/s
+            加计 100e-6*9.80665*5 = 4.90e-3 m/s2
+          带宽取 f_s/2 因 50 Hz 无混叠上限即 25 Hz；按 f_s 算偏大 1.41 倍。
+        量化下限（防取到物理上不可能的小值）：16 位 ADC sigma_min=LSB/sqrt(12)。
+          陀螺 LSB=2000/32768=0.06104 deg/s -> 3.08e-4 rad/s；
+          加计 LSB=16/32768=4.883e-4 g -> 1.38e-3 m/s2。
+          本值分别为下限的 1.98 倍与 3.55 倍；低于下限等于宣称无量化噪声。
+        零偏：陀螺 mean 由 imu_bias 决定，加计 mean 恒 0（不模拟加计零偏）。
+          理由：imu0_config 中 ax/ay/az 全 false 不参与融合；加计偏置单位 m/s2
+          与陀螺 rad/s 差三个数量级；无规格书加计零偏页码，不填无出处数值。
+        已知局限：①仅白噪声，无温漂与随机游走，零偏为常量；②SDF imu 块无
+          orientation 噪声项，orientation 仍由父连杆世界位姿导出、是真值，
+          故 ekf.yaml 若保留 yaw true，收益属乐观上界；③规格参照，非实测性能。
+        改掉会怎样：只改 /imu 数值，不动 update_rate 与 TF；AMCL 不消费 /imu。
+          sigma 改小 -> 噪声组与零偏组差异变小；改大 -> IMU 过度降权、EKF 退化
+          成纯 odom。
+      -->
+      <imu>
+        <angular_velocity>
+          <x><noise type="gaussian"><mean>${imu_gyro_mean}</mean><stddev>$(arg imu_gyro_stddev)</stddev></noise></x>
+          <y><noise type="gaussian"><mean>${imu_gyro_mean}</mean><stddev>$(arg imu_gyro_stddev)</stddev></noise></y>
+          <z><noise type="gaussian"><mean>${imu_gyro_mean}</mean><stddev>$(arg imu_gyro_stddev)</stddev></noise></z>
+        </angular_velocity>
+        <linear_acceleration>
+          <x><noise type="gaussian"><mean>0</mean><stddev>0.0049</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0</mean><stddev>0.0049</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0</mean><stddev>0.0049</stddev></noise></z>
+        </linear_acceleration>
+      </imu>
 
       <plugin name="gazebo_ros_imu_controller" filename="libgazebo_ros_imu_sensor.so">
         <ros>

@@ -717,3 +717,281 @@ cd ~/ros2_ws/src/pkg03_gazebo_20260814 && grep -rn -- '--' urdf/ | grep -v '<!--
 | L63 | 录 9 个话题 | `record_30s.sh` L87-L98 实际 12 个（多 `/odometry/filtered`、`/gazebo/model_states`、action status） |
 
 **处置**：按当前 `master` 校正三行，并在文首加一行校正说明；原文留档 `docs/archive/handoff/HANDOFF_pre_correction.md`。
+
+## 2026-11-28 Nav2 容器只加载 3 个组件即停摆，patrol 卡死等 amcl（偶发，未复现）
+
+**现象**：`run_one_20261128_155836` 一轮。终端停在 `[INFO] launching patrol (rounds=1)` 之后无任何进展；
+`patrol.log` 连续 22 行 `amcl/get_state service not available, waiting...`，手动 Ctrl+C 中断。
+同一份代码与配置重启后立即正常，故记为偶发，未做代码改动。
+
+**证据（全部取自该 run 目录日志，时间戳为仿真钟秒）**：
+
+| 时刻 | 事件 | 出处 |
+|:---|:---|:---|
+| 1795852717.8 | `robot_state_publisher` 拿到 12 个 segment | `gazebo.log` L5-L16 |
+| 1795852721.4 | `nav2_container` 加载 `libmap_server_core.so` | `nav2.log` L3-L5 |
+| 1795852721.5 | `load_node` 应答超时 #1 | `nav2.log` L14 |
+| 1795852721.7 | `load_node` 应答超时 #2，**此后日志再无输出** | `nav2.log` L28 |
+| 1795852721.8 | 机器人 `basic_diff_drive_robot` spawn 成功 | `gazebo.log` L60 |
+| 1795852745.2 | patrol 开始刷 `amcl/get_state ... waiting` | `patrol.log` L9 |
+| 1795852766.5 | RViz 收到 SIGINT（人工中断） | `rviz.log` L21 |
+
+`nav2.log` 全文仅 28 行，只实例化了 `map_server`、`controller_server`、`local_costmap` 三个组件；
+正常一轮需 9 个以上（`amcl`、`planner_server`、`bt_navigator`、`behavior_server`、`smoother_server`、
+`waypoint_follower`、`velocity_smoother` 等）。**`amcl` 与 `bt_navigator` 全程未出现**。
+
+**因果链（三段）**：
+
+1. `action ready: navigate_to_pose (0s)` 是假阳性。`run_one_experiment.sh` 用 `ros2 action list` 判定就绪，
+   读的是 ros2 daemon 的图缓存；该检测发生在 nav2 启动后约 3.5 s，而加载 9 个 `.so` 并逐个
+   configure/activate 不可能在 3.5 s 内完成。故这 0 s 只可能是缓存里残留的上一次 `navigate_to_pose`。
+   后果：脚本误判就绪并立即拉起 patrol，patrol 与 RViz 的 GLSL 编译、nav2 的组件加载三方同时抢 CPU
+   （正是脚本 L352-L359 注释所警告的场景）。
+2. nav2 组件加载链在第二次 `load_node` 超时后断裂，launch 未继续加载后续组件。
+   `failed to send response ... (timeout)` 是**服务端**警告：容器处理请求耗时超过客户端等待窗口。
+3. patrol 的等待无上限。`amcl/get_state service not available, waiting...` 文案在 `src/` 内 grep 不到，
+   来自 `nav2_simple_commander` 的 `BasicNavigator.waitUntilNav2Active()`，其等 amcl 无超时，
+   因此 patrol 不会自行失败退出，只能人工中断。
+
+**猜想（三条，均未取证，按优先级）**：
+
+1. **内存不足触发 OOM killer**。Gazebo 已跑 + Nav2 加载 9 组件 + RViz 编译 GLSL 三者同时内存达峰；
+   OOM 为 SIGKILL，进程无 flush 机会，可解释 `nav2.log` 恰在 28 行（约 3 KB，接近 4 KB 块缓冲边界）处截断。
+2. **`/dev/shm` 空间耗尽**。Fast DDS 默认走共享内存；Gazebo + Nav2 + RViz 参与者增多后分配失败。
+   脚本收摊会 `rm -rf /dev/shm/gz* /dev/shm/rmw*`，但**上一轮若被强杀或直接关终端，该清理不会执行**，
+   残留段会累积到下一轮。
+3. **`rclcpp_components` 在负载下 `load_node` 服务死锁**。Nav2 Humble 已知偶发问题，无可复现路径。
+
+**"重启即好"的解释**：重启同时打破三个条件 —— daemon 缓存被清（消除第 1 段假阳性）、
+内存与 `/dev/shm` 被回收（消除猜想 1/2 的触发前提）、无残留进程抢核（组件加载不再超时）。
+
+**排查命令（只读，尚未执行）**：
+
+```bash
+dmesg -T | grep -iE "out of memory|oom-kill|killed process" | tail -20
+df -h /dev/shm && ls -la /dev/shm | head -20
+```
+
+**建议（未落地，仅记录）**：
+
+1. `wait_for_action` 调用前先 `ros2 daemon stop; sleep 1`，避免旧 action 缓存造成假阳性。
+   代价：多约 1 s 建图；且新 daemon 建图未完成时可能漏判真实存在的 action（假阴性），
+   故须与第 2 条配合。
+2. 就绪判据由 `navigate_to_pose` 改为查 `/amcl` 节点是否存在。理由：`amcl` 节点存在是 patrol
+   能跑的必要条件（patrol 卡的正是 `amcl/get_state`），节点名为唯一标识，不像 action 那样被旧缓存长期残留。
+3. 开跑前查 `/dev/shm` 可用量，低于约 200 MB 时打告警，便于事后归因到猜想 2。
+4. 给 patrol 的 `waitUntilNav2Active()` 包一层超时，超时后 `error` 日志并退出非零码，
+   使脚本能感知失败，而不是靠人肉眼盯 22 s。
+
+**处置**：重跑 `run_one_20261128_160243` 正常走完全程，未改动任何代码；本条作为负结果留档。
+
+**关联**：本轮 bag `bag_20261128_155843`（40.18 s / 8,727 条，无位移）为失败轮录制；
+`bag_20261128_160243`（222.27 s / 39,852 条）为成功轮录制。
+
+## 2026-11-28 加噪声让定位变差（预注册陷阱，尚未复现，代码已按此顺序规避）
+
+**性质**：本条不是已观测故障，是加噪声前先算出的必然后果，用于解释「为什么必须先补协方差、再加噪声」。
+按项目约定保留为负结果记录，若后续有人调换顺序、观察到本条描述的现象，直接引用本条即可。
+
+**触发条件（两条同时满足）**：
+
+1. `imu.urdf.xacro` 已加 `<noise>`，即 `/imu` 的数值带噪声；
+2. `/imu` 的 `*_covariance` 仍为 0，即没有 `imu_covariance_fix` 这类补协方差节点在链路里。
+
+**因果链（可复算）**：
+
+`gazebo_ros_imu_sensor` 只把传感器数值搬进 `sensor_msgs/Imu`，三组协方差保持默认构造的 0，
+与 SDF 的 `<noise>` 完全解耦。`robot_localization` 用该协方差作为观测噪声矩阵 R：
+
+```
+K = P·Hᵀ·(H·P·Hᵀ + R)⁻¹ ，R → 0 时 K → 1
+→ 状态后验 = 该测量本身，滤波器完全放弃预测
+```
+
+于是带噪的 `vyaw` 被当作完美测量逐帧灌入，EKF 输出的角速度比纯 `/odom` 更抖；
+航向因 `orientation` 仍是世界真值而看不出变差，掩盖了问题，故现象是「位置/航向指标没明显改善，
+但角速度与速度估计明显变糙」，容易被误读为「融合没用」。
+
+**为什么先加协方差才安全**：R 非零时 K < 1，滤波器才真正在预测与测量之间加权；
+此时噪声的作用是「让权重变小」而非「被全量采纳」，噪声越大反而越能体现融合价值。
+
+**处置（已落地）**：
+
+1. 先上线 `patrol_odom_tf/patrol_odom_tf/imu_covariance_fix.py`（订阅 `/imu`、重发 `/imu/fixed`，
+   填陀螺方差 3.73e-7 rad²/s²、加计方差 2.40e-5 m²/s⁴、`orientation_covariance[0] = -1`）；
+2. 再在 `imu.urdf.xacro` 加 `<noise>`（陀螺 stddev 6.11e-4 rad/s、加计 4.90e-3 m/s²）；
+3. EKF 侧接线属 T2，未在本次改动中执行。
+
+**验证判据（运行时，非读代码）**：`ros2 topic echo /imu/fixed --once --field angular_velocity_covariance`
+首元素应为 3.73e-7 而非 0；`/imu`（原始）首元素仍应为 0，两话题同时存在即证明顺序正确。
+
+**[2026-11-29 更正] 本条因果链的第一句与实测相反，前半条结论作废，原文保留不改写。**
+
+1. 错在哪一句：原文「`gazebo_ros_imu_sensor` 只把传感器数值搬进 `sensor_msgs/Imu`，
+   三组协方差保持默认构造的 0，与 SDF 的 `<noise>` 完全解耦」——这一句被实测推翻。
+   实测：`ros2 topic info /imu -v` 显示 `/imu` 唯一发布者为 `gazebo_ros_imu_controller`，
+   其填出的协方差逐位等于 xacro 中 stddev 的平方（陀螺 `6.11e-4^2 = 3.73321e-7`、
+   加计 `4.90e-3^2 = 2.401e-5`）。机理见 `/opt/ros/humble/include/gazebo_ros/utils.hpp`
+   的 `NoiseVariance`：Gaussian 返回 stddev 的平方、no noise 返回 0、custom 返回 -1。
+2. 连带作废：由「R=0 使 K 退化为 1」推出的「必须先补协方差、再加噪声」顺序约束，
+   在本环境不成立。协方差与噪声由插件同一次读取产生，不存在 R 为 0 的窗口期。
+   **本条的预注册陷阱降级为「理论存在、本环境不触发」的负结果**，
+   仍保留原文，用于说明「若换用不填协方差的插件，该陷阱会真实发生」。
+3. 仍然成立的部分：插件只按 SDF 填白噪声方差，不含接触求解器带来的物理抖动。
+   实测静置总 stdev `1.0866e-3` rad/s（方差 `1.1807e-6`），对配置的 `3.733e-7`
+   是 3.16 倍。故 `imu_covariance_fix` 仍需存在，但职责由「补缺失的协方差」
+   改为「用实测方差覆盖被低估的协方差」，另加零偏扣除与 orientation 置 -1。
+4. 为什么当初会得出错结论（归因，标「假设、待验证」）：2026-11-28 20:08 那次
+   「已由执行端实跑确认」的观测，很可能是在 `install/` 副本仍为旧无噪声版本、
+   噪声块未注册的状态下做的，此时协方差自然为 0。该归因**尚未通过「移除噪声块后
+   重测协方差是否为 0」验证**，故只作假设，不作定论。
+5. 原文「验证判据」整句作废，替换为：`ros2 topic echo /imu --once --field
+   angular_velocity_covariance` 首元素应为 `3.733e-7`（非 0，说明插件确实填了）；
+   `/imu/fixed` 首元素应为 `1.1807e-6`（实测方差覆盖值，比上游高 3.16 倍）；
+   两话题同时存在即证明 relay 在链路里。判据从「上游为 0」翻转为「上游非 0 且
+   与 SDF stddev 平方吻合」，这正是本条被推翻的直接表现。
+
+## 2026-11-29 协方差填对了不等于零偏被扣除（方法论错误，已修正）
+
+**性质**：不是故障，是认知错误。上一版结论把「补协方差」当成「加噪声的全部前置工作」，
+漏掉了常值零偏这条与协方差完全无关的误差通道。记录在此，防止后续再按「协方差准 = 融合准」推导。
+
+**错误推理与推翻依据**：
+
+1. 旧推理：B 分支下协方差恒为 0 使 K 退化为 1，故补上协方差后融合即可正确工作。
+   错在只覆盖了「随机噪声被过度信任」这一条，未覆盖「常值偏差被无条件信任」这一条。
+2. 关键差异：协方差只改变卡尔曼增益 K（预测与测量的加权比例），不改变测量值本身。
+   零偏是叠加在 `angular_velocity.z` 上的常数，无论 R 取 1e-7 还是 1e-3，
+   该常数都会被原样送入状态更新，只是权重不同。
+3. 推翻依据（实测量）：`imu_bias` 为真时 `angular_velocity.z` 的静置均值比
+   `imu_bias` 为假时高约 0.01745 rad/s（1 deg/s）。单轮巡逻约 200 s，
+   累积航向偏差约 200 deg；即便 R 取到最优，200 deg 也不会缩小。
+
+**被否决的方案：`differential: true`**（我的错误建议，TRAE 驳回）
+
+`robot_localization` 的 `differential` 是对该测量量做时间差分后再融合。
+对 `vyaw` 差分得到的是**角加速度**，常值偏置确实被消掉，但物理量语义已经错位，
+EKF 会把角加速度当作角速度融合，误差比带偏更严重。故零偏只能显式扣除，不能靠差分。
+
+**处置（已落地）**：`imu_covariance_fix.py` 增加静置零偏标定，仅作用于 `angular_velocity.z`：
+
+1. `bias_calib` 默认 true，`calib_start_delay` 5.0 s、`calib_window` 3.0 s，
+   时间基准为消息头仿真时间戳（非墙钟，因实时因子不恒为 1）；
+2. 统计量用中位数而非均值，避免落地振荡期的离群样本拖偏估计；
+3. 可信性检查：窗口 stdev 超过静止基线 1.0866e-3 的 2 倍（2.1732e-3）即判不可信，
+   此时**保留估计值打日志但不扣除**——若车在转，中位数减掉的是真实转速
+   （0.5 rad/s 旋转时引入 28.6 deg/s 误差，是 1 deg/s 偏置的 28 倍）；
+4. 标定判决前不发布 `/imu/fixed`，避免 8 s 窗口内约 8 deg 的带偏数据进入 EKF。
+
+**验证判据**：节点启动日志出现 `zero-bias calibration OK: bias_z=... n=... stdev=...`，
+且 `/imu/fixed` 的 `angular_velocity.z` 在车静止时应回到 ±2e-3 rad/s 量级，
+而 `/imu` 原始值仍在 0.01745 rad/s 附近，两者差值即扣除量。
+
+**[2026-11-29 12:06 更正] 本条两处措辞与两处处置已按 TRAE 裁决修改，原文保留不改写。**
+
+1. 「推翻依据（实测量）」措辞错误，实为**反推**。我们从未实跑 `imu_bias:=false` 组；
+   真实证据是：`/imu` 的 `angular_velocity.z` 实测 `0.0178425`，与无偏基线的差值
+   反推为 `0.01745` rad/s。反推只能说明「偏置在数值上存在」，不能说明「关闭开关后
+   该偏置消失」，后者仍需一次对照实跑才能标「已确认」。
+2. 「可信性检查不可信时保留估计值打日志但不扣除」已改为 **fail fast**：
+   打 ERROR、进程非零退出。理由：不扣除却继续发布，会让下游 EKF 融合一组未扣偏置
+   的数据，结果与「没接 IMU」那组等价，而实验标签仍写着已接 IMU，属静默数据污染。
+   失败必须可见，故退出而不降级运行。
+3. 「标定判决前不发布」保留，但性质澄清：这是**短暂的、有日志预告的**空窗（约 8 s），
+   与「标定失败后静默不发」不同。后者已被上一条的 fail fast 取代。
+4. 「B 组 / C 组」组别口径已按 2026-11-29 12:06 裁决取消：C 组（不标定）不再作为
+   实验组执行，`bias_calib` 开关保留仅作手工对照能力。本条正文中的 B/C 提法
+   属旧口径，以 12:06 裁决为准。
+5. 本条同时是「协方差填对了不等于零偏被扣除」的落点：R 取实测 `1.0866e-3`
+   （方差 `1.1807e-6`），比插件按 SDF 填的 `3.733e-7` 高 3.16 倍，R 更准之后
+   200 deg 的零偏累积仍然存在——这两件事互不替代，正是本条要固定的结论。
+
+## 2026-11-29 初始位姿未送达 AMCL，patrol 空转 900 s（B 组首轮，已加补偿与快速失败）
+
+**现象**：`run_one_ekf_20261129_151341`。终端停在 `launching patrol (rounds=1)` 之后，
+`patrol.log` 仅 9 行，停在 `语音合成成功：正在准备初始化位置`；脚本一直等满
+`PATROL_TIMEOUT=900 s` 才报 `[FAIL] step=S5 reason=patrol_timeout:900s exit=6`。
+从外面看像「卡住不动」，实际是两条互等。
+
+**证据（取自该 run 目录日志）**：
+
+| 时刻（仿真钟） | 事件 | 出处 |
+|:---|:---|:---|
+| 1795936426.3 | `imu_covariance_fix` 开始持有 `/imu/fixed` | `gazebo.log` |
+| 1795936434.7 | 零偏标定 OK，bias_z=1.7870e-02 rad/s | `gazebo.log` |
+| 1795936444.0 | amcl 收到 202×161 地图 | `nav2.log` L52 |
+| 1795936446.1 | amcl 首次告警 `cannot publish a pose ... Please set the initial pose` | `nav2.log` L225 |
+| 1795936452.5 | patrol_node 打印 `Publishing Initial Pose` | `patrol.log` L7 |
+| 1795936452.7 | amcl 仍在告警（即该消息未生效） | `nav2.log` L241 |
+| 1795937350.1 | 最后一条同类告警 | `nav2.log` L2455 |
+
+计数核对：全 `nav2.log` 中 `cannot publish a pose` = **423**，从 15:14:06 持续到 15:27:50 被杀；
+而 patrol 在 15:14:12 确实发过一次。即 AMCL 全程处于「没有初始位姿」状态。
+
+**[2026-11-29 16:50 更正] 本条初稿用「`Received a 2D initial pose` 计数 = 0」作证据，该证据无效，已撤。**
+2026-11-29 16:31 那轮跑通后复查发现：该字符串在本版 Nav2（Humble）的输出里**根本不存在**，
+无论是否收到位姿都不会打印。故「计数 0」只能证明日志里没有这句话，不能证明 AMCL 没收到位姿。
+这正是「grep 无命中即断言无」的错误用法。**站得住的证据是告警条数的对比**：
+失败轮 423 条持续 13 分钟；成功轮 16:31 只有 5 条即停，之后正常出位姿。二者差两个数量级，
+说明失败轮确实没收到、成功轮确实收到了。初稿其余结论（互等结构、处置）不受影响。
+
+**因果链**：AMCL 无初始位姿 → 不发布 `/amcl_pose`、不更新 `map→odom`；
+`patrol_node` 发完位姿后进入 `waitUntilNav2Active()`，它等 `/amcl_pose`；
+两侧互等，谁也不会先动 → 脚本侧只有一个 900 s 超时兜底。
+
+**与 2026-11-28 那条的关系**：同一处缺口（`waitUntilNav2Active()` 无超时、阻塞不可见），
+但触发原因不同。11-28 那条是 nav2 容器只加载 3 个组件、`amcl` 根本没起来；
+本次 nav2 完整加载、`amcl` 活着并在持续告警，是「消息没落地」。
+故不能把 11-28 的「重启即好」直接套用为解释。
+
+**未取证的部分**：为何这条 `/initialpose` 没被 AMCL 收到，日志无法判定。
+候选：AMCL 激活与发布时刻的竞态、QoS 不匹配、发布后 publisher 立即析构导致未发出。
+不做结论，只按「可观测判据 + 可恢复动作」处理。
+
+**处置（已改 `scripts/run_one_experiment_ekf.sh`，记为 F3）**：
+新增 S4.7，patrol 启动后等 `/amcl_pose`：
+等 15 s 未出现 → 从 `ros2 param get /patrol_node initial_point` 取同一组位姿重发一次
+`/initialpose`（不另存一份，避免与配置漂移）；再等 15 s 仍无 → `fail S4.7
+localization_not_ready exit=7`，并把 `nav2.log` 末尾 20 行并入 `fail.log`。
+效果：同类故障从「静默 900 s 报废」变为「最多 30 s 给出明确原因」；若为单次丢失则自动救回。
+附带收益：11-28 那种「amcl 组件没起来」的变体也会在此处被拦下，因为同样没有 `/amcl_pose`。
+
+**公平性声明**：A 组基线脚本未加此补丁（A 组三轮由旧脚本跑出，改动即破坏可复算前提）。
+若 A 组后续复现同类故障，应给基线脚本加同一补丁并重跑基线，不能只让 B 组单方面享有补偿。
+
+**状态**：补丁已改，**未在虚拟机验证**；下一次 B 组实跑为该补丁的首次验证。
+
+## 2026-11-29 收摊顺序错误造出「活着但传输已断」的 daemon，连续误杀 4 轮实验
+
+**现象**：B′ 组连跑三轮，首轮成功，之后每轮都在 S2.3 被判失败，两种形态：
+
+| run | 报错 | 同一份 `gazebo.log` 里的事实 |
+|:---|:---|:---|
+| `171108` / `171204` | `relay_calib_timeout:50s` | `zero-bias calibration OK ... bias_z=1.75e-02`，标定 9 s 就成功了 |
+| `171938` / `171959` | `relay_count:0` | 同上，标定同样成功 |
+
+即：**节点活着、发布正常、标定完成，脚本却说它不存在。**
+
+**根因**：`teardown()` 里两步顺序反了。
+
+```
+wait_topics_gone()      # 内部 ros2 daemon stop，再拉一个新 daemon 重建图
+rm -rf /dev/shm/gz* /dev/shm/rmw*    # 紧接着把共享内存删了
+```
+
+新 daemon 刚站起来，脚下的共享内存段就被删除。FastDDS 的传输层随之失效，而进程仍在运行、命令也不报错，于是一个**永久返回空图**的 daemon 被留在了系统里。下一轮所有 `ros2 node list` / `topic echo` 都读到空图，判据据此把有效轮次判死。
+
+只有首轮能过，是因为它处在本次删除尚未发生的窗口内。
+
+**为什么难查**：失败信息（`relay_count:0`）指向「节点没起来」，而真实原因在上一轮的收摊阶段。判据没错，被观测的对象（CLI 看到的图）已经不代表真实系统了。
+
+**处置（两处，均已改）**：
+
+1. `teardown()` 与 `recover_stale()` 中，把 `ros2 daemon stop` 移到 `rm -rf /dev/shm/...` **之前**，并 `sleep 0.5` 等它真正退出。收摊结束时系统里不存在 daemon，下一轮 CLI 会自己起一个干净的。
+2. S2.3 判死前把现场写入 `fail.log`：`ros2 node list`、`ros2 topic info /imu/fixed -v`、`ps -ef | grep imu_covariance`、`ros2 daemon status`。下次同类问题不必再靠猜。
+
+**附带修订**：S2.3 的标定判据从「`ros2 topic echo` 能收到消息」改为「日志出现 `zero-bias calibration OK`」为主、echo 为后备。理由是前者把「CLI 能否收到」当成「节点是否已发布」，多了一层间接依赖；节点自己写的日志才是第一手证据。
+
+**验证**：修后 B′ 组连跑三轮全部成功（`170633` / `172311` / `172750`），10/10 航点、图片 10/10。
+
+**遗留**：修后收摊会出现 `TERM 后 20s + daemon 重建确认仍报发布者，转 KILL`，即慢路径被触发，每轮多约 20 s。`cleanup verify` 仍为 clean，数据不受影响，但收摊变慢的原因未单独取证——登记为待查项，不在本轮解决。

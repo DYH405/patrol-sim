@@ -25,6 +25,7 @@ setup(
     entry_points={
         'console_scripts': [
         'odom_to_tf = patrol_odom_tf.odom_to_tf:main',
+        'imu_covariance_fix = patrol_odom_tf.imu_covariance_fix:main',
         ],
     },
 )

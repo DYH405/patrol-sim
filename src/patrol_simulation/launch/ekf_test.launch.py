@@ -16,7 +16,7 @@
 import os
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import ExecuteProcess, TimerAction
+from launch.actions import ExecuteProcess, Shutdown, TimerAction
 from launch.substitutions import Command
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
@@ -84,9 +84,31 @@ def generate_launch_description():
         output='screen'
     )
 
+    # [2026-11-29 T2 组] IMU 旁路修正节点，插在 /imu 与 EKF 之间。
+    # 为什么用独立节点而不是改插件：插件是第三方二进制，改它要重编 gazebo_ros；
+    # 重发一份消息即可补全协方差、扣零偏，与 /odom 的 relay 处置同一手法。
+    #
+    # 为什么 on_exit 挂 Shutdown：本节点在零偏标定不可信时会 fatal 并非零退出
+    # （fail fast）。若 launch 照常跑下去，EKF 会退回到只用 /odom 的状态，
+    # 而实验标签仍写着「已接 IMU」——正是要防的静默退化。故节点一退出就整场结束。
+    # 代价：Gazebo 已跑时一次标定失败会让整轮报废，需要人工排查后重启；这是刻意的。
+    imu_fix_node = Node(
+        package='patrol_odom_tf',
+        executable='imu_covariance_fix',
+        name='imu_covariance_fix',
+        parameters=[{'use_sim_time': True}],
+        output='screen',
+        on_exit=Shutdown()
+    )
+
     return LaunchDescription([
         gazebo_node,
         robot_state_publisher_node,
         delayed_spawn_entity_node,
+        # relay 排在 ekf_node 之前只是「尽量早」，不构成保证：launch 按顺序触发
+        # 但各进程并行初始化，relay 的发布者未必在 EKF 首个周期前就就绪。
+        # 真正兜底的是 ekf.yaml 的 sensor_timeout=0.1 s —— 该传感器暂时没数据时
+        # EKF 只跳过它、不退出，等 relay 起来后自动接上，故无需额外定时器或延迟。
+        imu_fix_node,
         ekf_node
     ])

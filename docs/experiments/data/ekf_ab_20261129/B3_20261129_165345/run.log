@@ -1,0 +1,31 @@
+[INFO] log dir: /home/robot/ros2_ws/experiment_logs/run_one_ekf_20261129_165345
+[INFO] patrol_node source: /home/robot/ros2_ws/install/patrol_mission/lib/python3.10/site-packages/patrol_mission/patrol_node.py
+[INFO] clean-only done: 无残留
+[INFO] teardown: nothing started by this run, skip
+[INFO] log dir: /home/robot/ros2_ws/experiment_logs/run_one_ekf_20261129_165345
+[INFO] patrol_node source: /home/robot/ros2_ws/install/patrol_mission/lib/python3.10/site-packages/patrol_mission/patrol_node.py
+[INFO] launching gazebo (ekf variant)
+[INFO] relay calib done: [imu_covariance_fix-3] [INFO] [1795942439.288771711] [imu_covariance_fix]: zero-bias calibration OK: bias_z=1.7683e-02 rad/s (1.013 deg/s), n=151, stdev=1.5909e-03 (limit 2.1732e-03) -> subtracted from angular_velocity.z
+[INFO] relay self-check ok: calib=OK relay_count=1 imu_fixed_hz=49.827
+[INFO] launching nav2
+[INFO] launching rviz2
+[INFO] rviz2 up: pid=195555
+[INFO] topic ready: /scan (0s)
+[INFO] topic ready: /odom (0s)
+[INFO] topic ready: /cmd_vel (0s)
+[INFO] action ready: navigate_to_pose (0s)
+[INFO] csv rows before patrol: 51
+[INFO] images before patrol: 150
+[INFO] rviz warmup done: 主地图已渲染
+[INFO] launching patrol (rounds=1)
+[INFO] amcl ready: /amcl_pose 已出现
+[INFO] patrol finished: rows 51 -> 52
+[INFO] images verified: new=10 succ=10 zero=0
+[INFO] capturing truth pose
+[INFO] log dir: /home/robot/ros2_ws/experiment_logs/run_one_ekf_20261129_165345
+[INFO] summary: rounds=1 images=10/10 csv_rows=51->52
+[INFO] teardown: TERM rviz -> patrol -> nav2 -> gazebo
+[INFO] teardown: TERM 后 20s + daemon 重建确认仍报发布者，转 KILL
+[INFO] cleanup verify: clean (procs gone, topics gone, shm clear)
+[INFO] cleanup done
+[INFO] run_one_experiment_ekf done
