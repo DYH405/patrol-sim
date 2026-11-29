@@ -1,3 +1,5 @@
+import os
+
 import launch
 import launch_ros
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
@@ -6,10 +8,14 @@ from ament_index_python.packages import get_package_share_directory
 def _launch_nodes(context): # 运行时组装节点，便于按是否显式传参决定是否覆盖 yaml
     patrol_mission_path = get_package_share_directory('patrol_mission')
     default_param_path = patrol_mission_path + '/config/patrol_config.yaml'
+    default_csv_log_path = os.environ.get(
+        'PATROL_CSV_LOG', '~/ros2_ws/experiment_logs/patrol_runs.csv')
+    default_img_save_path = os.environ.get(
+        'PATROL_IMG_DIR', '/home/robot/ros2_ws/patrol_images/')
 
     # 仅当显式传入 max_rounds 时才覆盖 yaml，留空则沿用 patrol_config.yaml 中的值，
     # 避免 launch 默认值把 yaml 永久压住（那样改 yaml 也不生效）
-    overrides = {'use_sim_time': True}
+    overrides = {'use_sim_time': True, 'csv_log_path': default_csv_log_path}
     mr = context.launch_configurations.get('max_rounds', '')
     if str(mr).strip():
         overrides['max_rounds'] = int(mr)
@@ -35,7 +41,7 @@ def _launch_nodes(context): # 运行时组装节点，便于按是否显式传�
         package="patrol_vision",
         executable="image_capture_node",
         name="image_capture_node",
-        parameters=[{'img_save_path': '/home/robot/ros2_ws/patrol_images/'}, {'use_sim_time': True}],
+        parameters=[{'img_save_path': default_img_save_path}, {'use_sim_time': True}],
         output="screen",
     )
 
