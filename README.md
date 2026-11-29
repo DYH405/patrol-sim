@@ -2,7 +2,7 @@
 
 室内巡检小车：Gazebo 里跑 Nav2 + AMCL 的差速底盘，按 10 个航点自主巡逻、到点拍照，每轮结束自动收摊并给出与真值的误差。
 
-<!-- 数据来源：experiment_logs/patrol_runs.csv、experiment_logs/truth_last_pose.csv、docs/experiments/UNATTENDED_CLOSURE_20261128.md 7.5（2026-11-28 10:29~10:42 三次实跑）。标注「待验证」的条目尚无实测数据支撑。 -->
+<!-- 数据来源：experiment_logs/patrol_runs.csv、experiment_logs/truth_last_pose.csv、docs/experiments/UNATTENDED_CLOSURE_20261128.md 7.5（2026-11-28 三次实跑）、docs/experiments/EKF_AB_20261129.md（2026-11-29 A/B/B′ 各三轮）。标注「待验证」的条目尚无实测数据支撑。 -->
 
 定位是「实验台」而不是「成品系统」，理由是仓库的价值在可复算的前后差异：参数改动是否成立，只能看 `patrol_runs.csv` 的逐轮实测行和 `docs/experiments/` 的单变量对照归档；只看代码无法判断某个阈值是否有效，也无法排除「跑通一次」的偶然性。
 
@@ -38,6 +38,20 @@
 4. 这 3 次是**同一时段**的重复性复测，只证明「当前配置在同一天内可重复」；跨时段比较不能用这组小极差，需用合并样本的保守阈值，见 [UNATTENDED_CLOSURE_20261128.md](docs/experiments/UNATTENDED_CLOSURE_20261128.md) 7.5。
 5. 样本量 n=3，不足以支撑「任意环境都稳定」的说法。
 
+### 定位链路对照（2026-11-29）
+
+同一张地图、同一组航点、同一份 Nav2 与 AMCL 参数，只改定位链路，每组 3 轮独立冷启动：
+
+| 组 | 定位链路 | 位置均值 m | yaw 均值 ° |
+| :-- | :--- | :-------: | :-------: |
+| A | 不用 EKF，插件发 `odom→base_footprint` |   0.139   |   3.12    |
+| B | EKF，`odom0` 只取速度 |   0.143   |   3.77    |
+| B′ | EKF，`odom0` 取速度 + 姿态 |   0.144   |   3.27    |
+
+位置三组互相重叠（0.137~0.152），无法分辨。yaw 上 B 组三轮最小 3.51 高于 A 组三轮最大 3.43，两组没有交叉；B′ 补回姿态观测后落到 3.13~3.39，与 A 组区间重合。
+
+原因是 B 组把编码器已经算好的姿态观测丢掉，改用「odom + IMU 两路角速度」重新积分一次，重新积分必然劣于原来那次。**所以这组配置下融合的贡献是「没有变坏」，不是「变好」**——无打滑的仿真里编码器本身就足够准，IMU 与融合的用武之地在打滑与轮径磨损的真实底盘上，本仓库没有实车数据，不做外推。明细、机制与复算命令见 [EKF_AB_20261129.md](docs/experiments/EKF_AB_20261129.md)。
+
 ## 快速开始
 
 两条路径**互斥**，不要混用。
@@ -48,10 +62,12 @@
 cd ~/ros2_ws
 colcon build
 source install/setup.bash
-bash scripts/run_one_experiment.sh
+bash scripts/run_one_experiment.sh        # 基线路径（A 组）：定位不经 EKF
+bash scripts/run_one_experiment_ekf.sh    # 融合路径（B/B′）：起 EKF 接管 odom→base_footprint
 ```
 
-`run_one_experiment.sh` 自己依次拉起 Gazebo → Nav2 → RViz → patrol，跑完自动收摊，并打印 `run_id`。
+两个脚本流程一致（Gazebo → Nav2 → RViz → patrol → 收摊，并打印 `run_id`），差别只在后者多起 `imu_covariance_fix` 与 `ekf_node`，并在 S2.3 做零偏标定与 `/imu/fixed` 自检；标定失败会原地报错退出，不会带着无效的融合标签继续跑。
+
 **不要先起 `gazebo.sh` 再跑它**：脚本的前置检查发现已有发布者时会判为残留并以 `S2 stale_ros_graph` 退出非零码，这是防两套仿真并发的保护。
 
 ### 路径 B：手动观察（要在 RViz 里看过程）
@@ -74,7 +90,7 @@ ros2 launch patrol_mission patrol.launch.py max_rounds:=3      # 显式覆盖轮
 | `experiment_logs/patrol_runs.csv` | 每轮一行：`total_goals`/`succeeded`/`failed`/`timeout`/`total_time_s`/`note` |
 | `experiment_logs/truth_last_pose.csv` | 每轮末点真值与 AMCL 位姿（`gt_x`/`gt_y`/`gt_yaw`/`amcl_x`/`amcl_y`/`amcl_yaw`） |
 | `patrol_images/` | 每个航点一张 PNG |
-| `experiment_logs/run_one_<时间戳>/` | 本轮 `gazebo.log`/`nav2.log`/`patrol.log`/`rviz.log`/`pose_trace.csv` |
+| `experiment_logs/run_one_<时间戳>/` | 本轮 `gazebo.log`/`nav2.log`/`patrol.log`/`rviz.log`/`pose_trace.csv`；融合路径另有 `run.log`（判据执行记录）与失败时的 `fail.log`（失败步与现场） |
 
 ## 系统结构
 
@@ -94,10 +110,14 @@ flowchart LR
   P -->|"/speech_text"| SPK["patrol_speech"]
 
   GZ -.->|"/model_states"| TR["capture_truth_pose<br/>真值对照"]
-  GZ -.->|"/imu"| EKF["EKF<br/>未接入主链路"]
+  GZ -.->|"/imu"| REL["imu_covariance_fix<br/>零偏标定 + 协方差覆盖"]
+  REL -.->|"/imu/fixed"| EKF["EKF<br/>仅 ekf 路径启用"]
+  EKF -.->|"odom→base_footprint TF<br/>取代插件的那条"| AMCL
 ```
 
-包职责、每个参数的归属与行号、地图与航点数值、以及 EKF 接入后这张图该怎么改，都在 [docs/architecture.md](docs/architecture.md)。
+实线是主链路，虚线是旁路。注意 `odom→base_footprint` 有两个可能的发布者：基线路径由 Gazebo 差速插件发，融合路径由 EKF 发，两者同时发会让 RViz 里车身来回抽，所以融合脚本给插件传 `publish_odom_tf:=false`。`/imu` 在基线路径上仍然没有消费者。
+
+包职责、每个参数的归属与行号、地图与航点数值都在 [docs/architecture.md](docs/architecture.md)。
 
 ## 工程方法
 
@@ -110,10 +130,10 @@ flowchart LR
 
 ## 已知限制
 
-1. **IMU 完全不参与定位**：主链路里没有任何节点订阅 `/imu`，因此本仓库**不存在**「IMU 融合前后对比」这类结论。详见 [docs/architecture.md](docs/architecture.md)。
-2. **EKF 未进主链路**：`ekf.yaml` / `ekf_test.launch.py` / `gazebo_ekf.sh` 已存在，但主启动走 `gazebo_test.launch.py`，未启用 EKF。若要让 `/imu` 进入定位链，需接上 EKF 并重测全部指标。
+1. **默认启动不走融合**：`gazebo_test.launch.py` 仍由差速插件发 `odom→base_footprint`，EKF 只在 `ekf_test.launch.py`（即 `run_one_experiment_ekf.sh`）里启用，`/imu` 在基线路径上没有消费者。
+2. **融合没有测出收益**：见上表，B 略差、B′ 回到 A 水平。无打滑、编码器足够准的仿真里，EKF 没有可修正的对象；要把融合做出收益，得先引入打滑或轮速误差这类真实扰动源，本仓库暂无。
 3. **样本量小**：目前可引用的重复性数据是 n=3（同日同时段），不能外推到其他时段或环境。
-4. **收摊快慢路径不稳定**：同一配置下出现过 TERM 快路径与 KILL 慢路径（相差约 10 s），不影响正确性，但会放大耗时波动。
+4. **收摊快慢路径不稳定**：同一配置下出现过 TERM 快路径与 KILL 慢路径（相差约 10 s）；融合路径另有 daemon 重建超时导致的约 20 s 慢路径。不影响正确性，但会放大耗时波动。
 5. **未在实物平台验证**：<!-- 待补：实车迁移进度与差异数据 -->
 6. **Nav2 容器偶发启动失败**：曾出现只加载 3 个组件即停摆、patrol 卡在等 `amcl/get_state`，重启即恢复；未定位到根因，记录见 [BUGLOG.md](BUGLOG.md) 2026-11-28 条。
 
@@ -139,6 +159,8 @@ ROS 之外的额外依赖：`patrol_speech` 直接 `import espeakng`（Python �
 | [docs/architecture.md](docs/architecture.md) | 包职责、数据流逐条、参数归属（带行号）、地图与航点、IMU/EKF 现状 |
 | [docs/](docs/) | 实验记录与索引 |
 | [docs/experiments/UNATTENDED_CLOSURE_20261128.md](docs/experiments/UNATTENDED_CLOSURE_20261128.md) | 无人值守闭环加固归档与噪声底判据 |
+| [docs/experiments/EKF_AB_20261129.md](docs/experiments/EKF_AB_20261129.md) | A/B/B′ 定位链路对照：组定义、指标口径、机制、复算命令 |
+| [scripts/analyze_pose_trace.py](scripts/analyze_pose_trace.py) | 从 `pose_trace.csv` 复算全部定位指标 |
 
 ## 许可
 
