@@ -146,9 +146,9 @@ ROS 之外的额外依赖：`patrol_speech` 直接 `import espeakng`（Python �
 两个已知细节：
 
 1. `gazebo.sh` 里 `headless:=true` 是未声明参数、会被忽略。
-2. `patrol.launch.py` 的图片目录写死 `/home/robot/ros2_ws/patrol_images/`，路径不同要自己改。
+2. `patrol.launch.py` 的图片目录改由 `PATROL_IMG_DIR` 指定，默认值为 `/home/robot/ros2_ws/patrol_images/`，路径不同时设该环境变量即可。
 
-仓库名 `patrol-sim` 与本地工作空间目录名 `~/ros2_ws` 不一致，是有意保留的：脚本、launch、`.bashrc` 中共有 33 处硬编码 `/home/robot/ros2_ws`，改目录名会让这些绝对路径全部失效；而 ament 解析包只按 `package.xml` 里的包名查索引，与所在目录名无关。克隆到新机器时目录可任意命名，但需同步替换这 33 处路径。
+仓库名与目录名 `~/ros2_ws` 不一致是有意为之：排除 `docs/`、`.git` 与本段，代码中仍有 32 处（15 个文件），其中 27 处仍是硬编码（`scripts/` 与 `patrol_simulation/scripts/`），5 处为 `paths.env` 与默认值兜底；文档中另有 42 处（9 个文件）提及，改目录名需同步替换。包内路径由 `config/paths.env` 统一，`patrol_node.py` 默认值仅作不经 launch 兜底；ament 只按 `package.xml` 索引。
 
 ## 文档索引
 
