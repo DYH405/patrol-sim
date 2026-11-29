@@ -1,6 +1,8 @@
 from geometry_msgs.msg import PoseStamped
 from nav2_simple_commander.robot_navigator import BasicNavigator,TaskResult
 import rclpy
+import sys
+import time
 from rclpy.node import Node
 from tf2_ros import TransformListener,Buffer  # 坐标监听器
 from tf_transformations import euler_from_quaternion,quaternion_from_euler 
@@ -91,7 +93,17 @@ class PatrolNode(BasicNavigator):
                                            self.initial_pose[1],
                                            self.initial_pose[2])
         self.setInitialPose(init_pose)
-        self.waitUntilNav2Active() # 等待导航器激活
+        timeout = 60.0 # 等待 AMCL 确认 initial_pose 的总时限（秒）
+        start_time = time.time()
+        while not self.initial_pose_received:
+            if time.time() - start_time > timeout:
+                self.get_logger().error('initial_pose 未被 AMCL 确认，等待超时（60 秒）')
+                return False
+            rclpy.spin_once(self, timeout_sec=0.5) # 有就处理，没有等 0.5 秒再返回
+        if not self.nav_to_pose_client.wait_for_server(timeout_sec=30.0):
+            self.get_logger().error('bt_navigator 30 秒内未就绪')
+            return False
+        return True
     def get_target_points(self):
         """
         通过参数点获取目标点集合
@@ -169,11 +181,11 @@ class PatrolNode(BasicNavigator):
         回调函数存放在内部，避免变量无法传递
         且直接调用,无需self.前缀
         """
-        for i in range(20): # 重试20次
+        for i in range(5): # 重试5次
             if self.speech_client_.wait_for_service(timeout_sec=1.0):
                 break
         else:
-            self.get_logger().error('语音合成服务未就绪,重试20次失败')
+            self.get_logger().error('语音合成服务未就绪,重试5次失败')
             return
 
         request = SpeechText.Request()
@@ -198,11 +210,11 @@ class PatrolNode(BasicNavigator):
         """
         保存图片-客户端调用
         """
-        for i in range(20): # 重试20次
+        for i in range(5): # 重试5次
             if self.capture_client_.wait_for_service(timeout_sec=1.0):
                 break
         else:
-            self.get_logger().error('图片保存服务未就绪,重试20次失败')
+            self.get_logger().error('图片保存服务未就绪,重试5次失败')
             return
 
         # 请求体为空:保存路径与位姿由服务端 image_capture_node 自己决定,
@@ -231,7 +243,10 @@ def main():
     patrol = PatrolNode()  #节点
     patrol.speak_text('正在准备初始化位置')
 
-    patrol.init_robot_pose() # 初始化机器人位姿
+    if not patrol.init_robot_pose(): # 初始化机器人位姿
+        patrol.get_logger().error('initial_pose 未被 AMCL 确认，初始化失败，退出')
+        rclpy.shutdown()
+        sys.exit(2)
     patrol.speak_text('初始化位置完成')
     # 初始化计数
     round_count = 0 # 轮数计数
