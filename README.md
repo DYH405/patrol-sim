@@ -92,6 +92,77 @@ ros2 launch patrol_mission patrol.launch.py max_rounds:=3      # 显式覆盖轮
 | `patrol_images/` | 每个航点一张 PNG |
 | `experiment_logs/run_one_<时间戳>/` | 本轮 `gazebo.log`/`nav2.log`/`patrol.log`/`rviz.log`/`pose_trace.csv`；融合路径另有 `run.log`（判据执行记录）与失败时的 `fail.log`（失败步与现场） |
 
+### 在线看板（演示数据）
+
+介绍页与看板已合并成一个在线站点，手机和桌面浏览器都能打开，看板每 3 秒刷新；当前展示的是**演示数据**，真实结果的回传方式尚未确定。链接待补（`TODO: 粘贴分享链接`），两页结构、对外口径与已知限制见 [docs/operations/ONLINE_DASHBOARD.md](docs/operations/ONLINE_DASHBOARD.md)。
+
+## 目录结构
+
+```text
+ros2_ws/
+├── src/              # patrol_* 等 ROS 2 包（职责见 docs/architecture.md）
+├── scripts/          # 实验执行脚本：跑一轮、批量、复算
+├── tests/            # 健康判定（冒烟），与 src/、scripts/ 平级
+│   ├── run_all.sh            # 一级：全流程入口，按阶段串接
+│   ├── s1_smoke/             # 二级：阶段1 总脚本
+│   │   ├── run.sh
+│   │   └── checks/           # 三级：五个 Python 探针
+│   │       ├── clock.py
+│   │       ├── model.py
+│   │       ├── topics.py
+│   │       ├── tf.py
+│   │       └── cmd_vel.py
+│   ├── lib/                  # probe（轮询/超时）、record（结果 JSON）、precheck（系统预检）
+│   └── results/              # 运行产物，不进 git
+├── docs/
+├── experiment_logs/
+└── README.md
+```
+
+## 测试平台（tests/）
+
+目前只实现了阶段1（`s1_smoke` 冒烟），`s2`~`s5` 是后续计划，尚未落地。它不启动 Gazebo，假设仿真与主程序已经在跑。
+
+```bash
+cd ~/ros2_ws/tests
+bash s1_smoke/run.sh                 # 只跑阶段1
+bash run_all.sh                      # 全流程入口（当前只串了 s1）
+python3 s1_smoke/checks/topics.py    # 单跑某个 check
+```
+
+入口先做 5 秒预检：`/clock` 与 `/odom` 都收不到帧时整阶段判 SKIP，不再逐项 FAIL。
+
+| 退出码 | 含义 |
+| :-- | :-- |
+| 0 | PASS |
+| 2 | FAIL |
+| 3 | SKIP（系统未启动） |
+| 4 | 结果重复（汇总拒绝，见 `lib/record.py`） |
+| 130 | Ctrl-C 中断（`current.json` 记为 `INTERRUPTED`） |
+
+阶段1 五个检查：
+
+| 检查 | 判据 |
+| :-- | :-- |
+| `clock` | `/clock` 在 3 秒窗口内持续推进 |
+| `model` | `/gazebo/model_states` 里含 `basic_diff_drive_robot` |
+| `topics` | `/scan`、`/odom`、`/imu` 均收到帧且 3 秒内计数有增量 |
+| `tf` | `base_link→lidar_link`、`base_link→imu_link` 两条变换可查 |
+| `cmd_vel` | 发 `linear.x=0.15` 两秒后，`/odom` 位移 > 0.02 m 或航向变化 > 0.02 rad |
+
+```text
+tests/results/
+├── current.json              # 最近一次运行
+└── runs/<YYYYMMDD_HHMMSS>/
+    ├── results.json          # 本轮汇总
+    ├── result-<check>.json   # 单项结果（每项一份）
+    └── <check>.log           # 单项日志
+```
+
+`tests/results/` 已加入 `.gitignore`，运行产物不进 git。判活一律走 rclpy 订阅计数，不用 `ros2 topic echo/list` 这类 daemon 缓存路径。
+
+分工：`scripts/` 负责实验执行（起仿真、跑轮次、产出 CSV），`tests/` 只做健康判定，不跑实验、不写实验数据。
+
 ## 系统结构
 
 ```mermaid

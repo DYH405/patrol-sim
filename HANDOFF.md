@@ -1140,3 +1140,6 @@ rviz2 启动瞬间三件重活同时发生：编译 GLSL 着色器、上传 202�
 | 历史 `truth_last_pose.csv` 重复与无效行 | 🟢 仅作参照 | 45 条 CSV 仅 31 个唯一 run_id 有真值（缺 14）；`20261107_172028_r1` 重复 3 次；`20261119_205138_r1` 两条 gt 为初始位姿非末点 |
 | `note` 字段不能当质量标记 | 🟢 已知 | `nav_fail_action=skip` 下恒为 `completed`，那两条 0/10 的灾难行也标 completed |
 | 无人值守不能自动处置外部遗留实例 | 🟢 设计如此 | `RECOVER=0` 默认只报告不清理（清理会 `rm -rf /dev/shm/gz*`，影响全机）；需人工确认后走 `--clean-only` |
+| AMCL 未确认 `initial_pose` 时 patrol 空转 900 s | ✅ 已修（未提交） | `init_robot_pose` 改为轮询 `initial_pose_received`（60 s 上限）+ `bt_navigator` 30 s 等待；失败返回 False，`main` 打 error 并 `sys.exit(2)`。见 BUGLOG 2026-11-29 21:22 |
+| 图片保存静默失败 | ✅ 已修（未提交） | `image_capture_node.py` 补 `makedirs(exist_ok=True)`、空 `img_save_path` 回落 `~/ros2_ws/patrol_images/`、检查 `cv2.imwrite` 返回值，失败打 error 并 `result=False`。见 BUGLOG 2026-11-29 21:22 |
+| 线上看板待接真实数据 | ⏳ 待办 | 站点当前是演示数据；真实结果回传方式未定（手动同步 / 云存储中转 / 接后端），链接为占位。见 `docs/operations/ONLINE_DASHBOARD.md` |

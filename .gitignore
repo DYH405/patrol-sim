@@ -29,3 +29,5 @@ experiment_logs/*
 !experiment_logs/*.csv
 /archive/
 tmp/
+# 测试运行产物
+tests/results/
