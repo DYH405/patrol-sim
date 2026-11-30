@@ -1,0 +1,9 @@
+{
+  "stage": "s1_smoke",
+  "check": "model",
+  "expected": "/gazebo/model_states 中含机器人模型 basic_diff_drive_robot",
+  "actual": "模型 3 个: ground_plane,RoboCup_Home,basic_diff_drive_robot；匹配 basic_diff_drive_robot",
+  "elapsed": 0.114,
+  "verdict": "PASS",
+  "log": "model.log"
+}

@@ -1,0 +1,9 @@
+{
+  "stage": "s1_smoke",
+  "check": "topics",
+  "expected": "/scan、/odom、/imu 均收到帧，且 3 秒窗口内计数有增量",
+  "actual": "10 秒内缺帧: scan,odom,imu（当前 scan=0, odom=0, imu=0）",
+  "elapsed": 10.126,
+  "verdict": "FAIL",
+  "log": "topics.log"
+}

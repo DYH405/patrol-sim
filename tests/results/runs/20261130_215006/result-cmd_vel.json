@@ -1,0 +1,9 @@
+{
+  "stage": "s1_smoke",
+  "check": "cmd_vel",
+  "expected": "发 /cmd_vel(linear.x=0.15) 2 秒后，/odom 位移 > 0.02 m 或航向变化 > 0.02 rad",
+  "actual": "5 秒内未收到 /odom，无法判断是否运动",
+  "elapsed": 5.06,
+  "verdict": "FAIL",
+  "log": "cmd_vel.log"
+}
