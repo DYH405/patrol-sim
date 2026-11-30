@@ -1,9 +1,0 @@
-{
-  "stage": "s1_smoke",
-  "check": "cmd_vel",
-  "expected": "发 /cmd_vel(linear.x=0.15) 2 秒后，/odom 位移 > 0.02 m 或航向变化 > 0.02 rad",
-  "actual": "位移 0.299 m，航向变化 0.001 rad（2.0 s, 0.15 m/s）",
-  "elapsed": 5.271,
-  "verdict": "PASS",
-  "log": "cmd_vel.log"
-}

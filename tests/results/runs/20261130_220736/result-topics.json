@@ -1,9 +1,0 @@
-{
-  "stage": "s1_smoke",
-  "check": "topics",
-  "expected": "/scan、/odom、/imu 均收到帧，且 3 秒窗口内计数有增量",
-  "actual": "3 秒增量 scan=+29, odom=+150, imu=+148",
-  "elapsed": 3.395,
-  "verdict": "PASS",
-  "log": "topics.log"
-}

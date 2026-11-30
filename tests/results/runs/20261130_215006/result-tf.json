@@ -1,9 +1,0 @@
-{
-  "stage": "s1_smoke",
-  "check": "tf",
-  "expected": "base_link→lidar_link、base_link→imu_link 两条 TF 可查",
-  "actual": "base_link→lidar_link: 缺失; base_link→imu_link: 缺失",
-  "elapsed": 10.075,
-  "verdict": "FAIL",
-  "log": "tf.log"
-}

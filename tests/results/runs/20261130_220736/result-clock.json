@@ -1,9 +1,0 @@
-{
-  "stage": "s1_smoke",
-  "check": "clock",
-  "expected": "/clock 在 3 秒内持续推进（rclpy 订阅计数，不走 daemon）",
-  "actual": "/clock 3 秒新增 30 帧，sim 时间推进 3.000 s",
-  "elapsed": 3.43,
-  "verdict": "PASS",
-  "log": "clock.log"
-}

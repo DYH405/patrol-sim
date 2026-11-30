@@ -1,9 +1,0 @@
-{
-  "stage": "s1_smoke",
-  "check": "clock",
-  "expected": "/clock 在 3 秒内持续推进（rclpy 订阅计数，不走 daemon）",
-  "actual": "5 秒内未收到 /clock（仿真未运行，或 use_sim_time 未开）",
-  "elapsed": 5.088,
-  "verdict": "FAIL",
-  "log": "clock.log"
-}

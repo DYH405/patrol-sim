@@ -1,9 +1,0 @@
-{
-  "stage": "s1_smoke",
-  "check": "model",
-  "expected": "/gazebo/model_states 中含机器人模型 basic_diff_drive_robot",
-  "actual": "8 秒内未收到 /gazebo/model_states（Gazebo 未运行？）",
-  "elapsed": 8.134,
-  "verdict": "FAIL",
-  "log": "model.log"
-}
