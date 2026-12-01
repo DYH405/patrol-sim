@@ -49,14 +49,21 @@ def write_check(session, entry):
     return path
 
 
-def _load_entries(session):
+def _load_entries(session, checks=None):
     entries = []
-    for check in CHECK_ORDER:
+    for check in (checks or CHECK_ORDER):
         path = os.path.join(session, 'result-%s.json' % check)
         if os.path.isfile(path):
             with open(path, encoding='utf-8') as handle:
                 entries.append(json.load(handle))
     return entries
+
+
+def _parse_checks(value):
+    """--checks a,b,c → ('a','b','c')；空字符串表示用默认阶段的 CHECK_ORDER。"""
+    if not value:
+        return None
+    return tuple(name.strip() for name in value.split(',') if name.strip())
 
 
 def _write_summary(session, result):
@@ -71,17 +78,19 @@ def _write_summary(session, result):
         handle.write('\n')
 
 
-def finalize(session, stage=DEFAULT_STAGE):
-    entries = _load_entries(session)
+def finalize(session, stage=DEFAULT_STAGE, checks=None, optional=()):
+    entries = _load_entries(session, checks)
     names = [item['check'] for item in entries]
     duplicates = sorted({name for name in names if names.count(name) > 1})
     if duplicates:
         print('ERROR  汇总发现重复 check: %s（拒绝静默去重）' % ','.join(duplicates),
               file=sys.stderr)
         return 4
+    skips = [item for item in entries
+             if item['verdict'] == 'SKIP' and item['check'] not in optional]
     if any(item['verdict'] == 'FAIL' for item in entries):
         overall = 'FAIL'
-    elif any(item['verdict'] == 'SKIP' for item in entries):
+    elif skips:
         overall = 'SKIP'
     else:
         overall = 'PASS'
@@ -97,14 +106,14 @@ def finalize(session, stage=DEFAULT_STAGE):
     return 0
 
 
-def mark_interrupted(session, stage=DEFAULT_STAGE, check=''):
+def mark_interrupted(session, stage=DEFAULT_STAGE, check='', checks=None):
     """Ctrl-C 时写中断状态：整体 verdict=INTERRUPTED，不算 PASS/FAIL。"""
     result = {
         'stage': stage,
         'verdict': 'INTERRUPTED',
         'interrupted_check': check,
         'generated_at': datetime.now().astimezone().isoformat(timespec='seconds'),
-        'checks': _load_entries(session),
+        'checks': _load_entries(session, checks),
     }
     _write_summary(session, result)
     print('stage=%s verdict=INTERRUPTED interrupted_check=%s' % (stage, check or '(none)'))
@@ -130,11 +139,13 @@ def _cmd_emit(args):
 
 
 def _cmd_finalize(args):
-    return finalize(args.session, args.stage)
+    return finalize(args.session, args.stage, _parse_checks(args.checks),
+                    _parse_checks(args.optional) or ())
 
 
 def _cmd_interrupt(args):
-    return mark_interrupted(args.session, args.stage, args.check)
+    return mark_interrupted(args.session, args.stage, args.check,
+                            _parse_checks(args.checks))
 
 
 def _cmd_show(args):
@@ -159,12 +170,18 @@ def main():
     fin = sub.add_parser('finalize', help='汇总 runs/<ts>/results.json 与 current.json')
     fin.add_argument('--session', required=True)
     fin.add_argument('--stage', default=DEFAULT_STAGE)
+    fin.add_argument('--checks', default='',
+                     help='逗号分隔的 check 名；留空用默认阶段（s1）')
+    fin.add_argument('--optional', default='',
+                     help='逗号分隔的可选 check 名；其 SKIP 不影响整体 SKIP')
     fin.set_defaults(func=_cmd_finalize)
 
     intr = sub.add_parser('interrupt', help='Ctrl-C 中断：整体 verdict 写 INTERRUPTED')
     intr.add_argument('--session', required=True)
     intr.add_argument('--stage', default=DEFAULT_STAGE)
     intr.add_argument('--check', default='')
+    intr.add_argument('--checks', default='',
+                      help='逗号分隔的 check 名；留空用默认阶段（s1）')
     intr.set_defaults(func=_cmd_interrupt)
 
     sho = sub.add_parser('show', help='打印单项 verdict 与 actual')

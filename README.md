@@ -112,6 +112,18 @@ ros2_ws/
 │   │       ├── topics.py
 │   │       ├── tf.py
 │   │       └── cmd_vel.py
+│   ├── s2_localization/      # 二级：阶段2（定位与建图）
+│   │   ├── run.sh
+│   │   └── checks/
+│   │       ├── pose_init.py
+│   │       ├── initialpose_subs.py
+│   │       ├── tf_map_odom.py
+│   │       ├── amcl_pose.py
+│   │       └── ate.py
+│   ├── s3_nav_single/        # 二级：阶段3（单目标导航，旁路式，骨架）
+│   │   ├── run.sh
+│   │   ├── observe/          # action 状态 / 反馈 / 路径
+│   │   └── stimulus/         # 用户维护：自己的 nav_single.py
 │   ├── lib/                  # probe（轮询/超时）、record（结果 JSON）、precheck（系统预检）
 │   └── results/              # 运行产物，不进 git
 ├── docs/
@@ -121,12 +133,17 @@ ros2_ws/
 
 ## 测试平台（tests/）
 
-目前只实现了阶段1（`s1_smoke` 冒烟），`s2`~`s5` 是后续计划，尚未落地。它不启动 Gazebo，假设仿真与主程序已经在跑。
+目前实现了阶段1（`s1_smoke` 冒烟）、阶段2（`s2_localization` 定位与建图）和
+阶段3 的骨架（`s3_nav_single` 单目标导航，旁路式，目标由你维护的
+`stimulus/nav_single.py` 发出），`s4`/`s5` 是后续计划。阶段2 已实测通过（五段全
+PASS、`exit=0`）；阶段3 的主动式 `nav_single.py` 未完成、未跑过，`run_all.sh`
+不串 s3（需要人工发目标）。
 
 ```bash
 cd ~/ros2_ws/tests
 bash s1_smoke/run.sh                 # 只跑阶段1
-bash run_all.sh                      # 全流程入口（当前只串了 s1）
+bash s2_localization/run.sh          # 只跑阶段2（需要 Nav2 已起）
+bash run_all.sh                      # 全流程入口（当前串了 s1、s2）
 python3 s1_smoke/checks/topics.py    # 单跑某个 check
 ```
 
@@ -149,6 +166,24 @@ python3 s1_smoke/checks/topics.py    # 单跑某个 check
 | `topics` | `/scan`、`/odom`、`/imu` 均收到帧且 3 秒内计数有增量 |
 | `tf` | `base_link→lidar_link`、`base_link→imu_link` 两条变换可查 |
 | `cmd_vel` | 发 `linear.x=0.15` 两秒后，`/odom` 位移 > 0.02 m 或航向变化 > 0.02 rad |
+
+阶段2 按定位链路顺序执行，任一段失败会写清下一步该查什么：
+
+| 段 | 检查 | 判据 |
+| :-- | :-- | :-- |
+| 1 | `pose_init` | 向 `/initialpose` 发出 map 系初始位姿 |
+| 2 | `initialpose_subs` | `/initialpose` 至少有一个订阅者（AMCL） |
+| 3 | `tf_map_odom` | 20 秒内 `map→odom` 可查 |
+| 4 | `amcl_pose` | 15 秒内至少 3 条且时间戳递增；停车不更新时会原地转 ±0.5 rad 触发 |
+| 5 | `ate`（可选） | 与 Gazebo 真值的水平误差均值 ≤0.5 m、最大 ≤1.5 m；同样原地转动触发；无真值时 SKIP |
+
+实测（2026-12-01，VM）：五段全 PASS、`exit=0`；段4 收到 5 条 `/amcl_pose`，
+段5 ATE 均值 0.024 m、最大 0.029 m。前提：初始位姿按真值直接发出，车全程只原地
+转 ±0.5 rad，只证明链路通、误差量级合理，**不代表真实定位/建图精度**。
+AMCL 停车不更新（`update_min_d` 0.25 m / `update_min_a` 0.2 rad）是本阶段的已知
+行为，段4/段5 的转动会带来小幅姿态扰动，正式采数据前不要跑阶段2。
+
+细节与失败排查见 [tests/README.md](tests/README.md)。
 
 ```text
 tests/results/

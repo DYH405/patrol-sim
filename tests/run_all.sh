@@ -13,13 +13,20 @@ if [ "$rc" -ne 0 ]; then
     exit "$rc"
 fi
 
-# 后续阶段占位（本轮不实现，只说明接法）：
-#   s2_nav    : 起 Nav2 后查 /amcl_pose、costmap、bt_navigator 激活，再发一个短目标点；
-#   s3_mission: 跑 patrol 单轮（max_rounds:1），核对 CSV 落盘与航点是否全部到达；
+echo "== stage s2_localization =="
+bash "$HERE/s2_localization/run.sh"
+rc=$?
+echo "== s2_localization exit=$rc =="
+if [ "$rc" -ne 0 ]; then
+    exit "$rc"
+fi
+
+# 阶段3 s3_nav_single 是旁路式：需要人工另开终端起 stimulus/nav_single.py，
+# 因此不在这里自动串；单独运行：
+#   bash "$HERE/s3_nav_single/run.sh"
+# 后续阶段占位：
 #   s4_vision : 调 CaptureImage 服务，核对图片落盘与命名；
 #   s5_data   : 核对 experiment_logs 新行、pose_trace 行数与 truth 末端。
-# 每个阶段各写一个 run.sh，内部同样返回 0/2/3，在此按
-#   bash "$HERE/s2_nav/run.sh" || exit $?
-# 依次串接；全部通过后再 exit 0。
+# 每个阶段各写一个 run.sh，内部同样返回 0/2/3；可像上面 s1、s2 那样串接。
 
 exit 0
