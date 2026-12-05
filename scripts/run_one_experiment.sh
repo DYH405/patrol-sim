@@ -2,6 +2,7 @@
 # 单次端到端实验：重启Gazebo -> 等就绪 -> 跑一轮巡逻 -> 落CSV -> 采真值末点 -> 关仿真
 set -u
 
+##----------路径命名----------
 WS=/home/robot/ros2_ws
 CSV=$WS/experiment_logs/patrol_runs.csv
 TRUTH_CSV=$WS/experiment_logs/truth_last_pose.csv
@@ -21,11 +22,14 @@ READY_TOPICS=${READY_TOPICS:-"/scan /odom /cmd_vel"}
 ROUNDS=${ROUNDS:-1} # 巡逻轮数，透传给 launch 的 max_rounds，决定日志终句何时出现
 IMG_DIR=$WS/patrol_images # 图片落盘目录，与 launch 中 image_capture_node 的 img_save_path 一致
 
+##----------PID组----------
 GAZEBO_PID=
 NAV2_PID=
 PATROL_PID=
 CAPTURE_PID=
 RVIZ_PID=
+
+##----------运行开关----------
 TEARDOWN_DONE=0
 TEARDOWN_DIRTY= # 收摊复检结果，非空表示仍有残留，S7 据此返回非 0
 RECOVER=${RECOVER:-0} # 1=发现本工作区残留时自动清理后再跑；0=只报告并退出（默认，避免误清手动实例）
@@ -291,7 +295,9 @@ csv_rows() { # 统计行数，文件不存在按0
   if [ -f "$1" ]; then wc -l < "$1" | tr -d ' '; else echo 0; fi
 }
 
-# S2 启动仿真与导航
+##----------S2 启动仿真与导航（exit 2）----------
+# S2 启动仿真与导航：前置检查 → gazebo → 阻塞等 /clock → Nav2 → RViz2
+# ----------前置检查----------
 cd "$WS" || fail S2 "workspace_missing" 2
 set +u # setup.bash 内部裸引用 COLCON_TRACE，set -u 下会直接退出
 source install/setup.bash || fail S2 "setup_bash_failed" 2
@@ -308,10 +314,11 @@ INST_NODE=$(python3 -c "import patrol_mission,os;print(os.path.join(os.path.dirn
 log "patrol_node source: $INST_NODE"
 grep -q "need_nl" "$INST_NODE" || fail S2 "install_stale:newline_guard_missing" 2
 
-# 前置检查：已有发布者说明有残留或别的实例
+# ----------残留实例检查（exit 5）----------
+# 已有发布者说明有残留或别的实例
 # （仅订阅者会让话题出现在列表但无发布者，如采集脚本/监控工具，不算残留）
 if topic_has_publisher /scan || topic_has_publisher /amcl_pose; then
-  log "stale detected: scan_or_amcl_published"
+  log "检测到残留：scan_or_amcl_published"
   # 无论清不清，先打印残留详情：远程看一眼就知道是什么、什么时候起的
   print_residual || log "stale source: 命令行指纹不匹配本工作区，仅报告不清"
   if [ "$CLEAN_ONLY" -eq 1 ] || [ "$RECOVER" -eq 1 ]; then
@@ -334,11 +341,18 @@ if [ "$CLEAN_ONLY" -eq 1 ]; then # 仅清理模式：已确认无残留，不启
   exit 0
 fi
 
+# ----------gazebo----------
 log "launching gazebo"
 setsid ros2 launch patrol_simulation gazebo_test.launch.py > "$LOG_DIR/gazebo.log" 2>&1 &
 GAZEBO_PID=$!
-sleep 3
 
+##----------阻塞等待Gazebo就绪----------
+# 使用话题/clock存在验证，超时时间30秒
+stdbuf -oL timeout 30 ros2 topic hz /clock 2>/dev/null | grep -qm1 "average rate" \
+  || { printf '检测时钟失败：'; fail S2 "gazebo_clock_missing" 2; }
+log "收到 /clock"
+
+# ----------Nav2----------
 log "launching nav2"
 setsid ros2 launch nav2_bringup bringup_launch.py \
   use_sim_time:=True \
@@ -347,6 +361,8 @@ setsid ros2 launch nav2_bringup bringup_launch.py \
 NAV2_PID=$!
 sleep 2.5 # 对齐 gazebo.sh：等 Nav2 内部组件把 /scan /map /tf 发布起来，RViz 才有东西可订阅
 
+# ----------RViz2----------
+##----------S2.5 启动可视化----------
 # S2.5 启动可视化：刻意排在 S3 就绪检查之前，顺序与 gazebo.sh 一致
 #   （gazebo.sh 为 gazebo -> sleep3 -> nav2 -> sleep2.5 -> rviz -> 最后才起巡逻）
 # 为什么必须提前，而不是放在巡逻启动前几秒：
@@ -378,22 +394,25 @@ else
   log "rviz: 已按 --no-rviz 关闭可视化"
 fi
 
+##----------S3 就绪等待（exit 4）----------
 # S3 就绪等待
 for topic in $READY_TOPICS; do
   wait_for_topic "$topic" "$READY_TIMEOUT" || fail S3 "topic_missing:$topic" 4
 done
 wait_for_action navigate_to_pose "$ACTION_TIMEOUT" || fail S3 "action_missing:navigate_to_pose" 4
 
+##----------S4 起末点采集----------
 # S4 先起末点采集（缓存/amcl_pose），再跑一轮巡逻
 rows_before=$(csv_rows "$CSV")
 log "csv rows before patrol: $rows_before"
 # 跑前图片快照：本轮新图 = 跑后 - 跑前，避免历史 487 个文件干扰
 imgs_before=$(find "$IMG_DIR" -maxdepth 1 -name '*.png' -type f 2>/dev/null | sort)
 log "images before patrol: $(printf '%s\n' "$imgs_before" | grep -c '\.png$' || true)"
-setsid python3 "$CAPTURE" --watch --json "$LOG_DIR/pose_cache.json" > "$LOG_DIR/pose_watch.log" 2>&1 &
+setsid python3 "$CAPTURE" --watch --json "$LOG_DIR/pose_storage.json" > "$LOG_DIR/pose_watch.log" 2>&1 &
 CAPTURE_PID=$!
 sleep 2
 
+##----------S4.5 RViz 预热确认----------
 # S4.5 RViz 预热确认：等主地图渲染完成再起巡逻
 # 判据用日志探针而非固定 sleep：rviz.log 出现 "Trying to create a map" 说明主地图 swatch
 #   已上传，GLSL 编译与地图加载这两个 CPU 峰值已过；此时起巡逻不会与它抢资源。
@@ -417,6 +436,7 @@ log "launching patrol (rounds=$ROUNDS)"
 setsid ros2 launch patrol_mission patrol.launch.py max_rounds:="$ROUNDS" > "$LOG_DIR/patrol.log" 2>&1 &
 PATROL_PID=$!
 
+##----------S5 跑一轮巡逻（exit 6）----------
 # S5 等待巡逻结束：以日志终句为准（在 CSV 写入之后、while 循环之外，max_rounds 改几都成立）
 PATROL_LOG=$LOG_DIR/patrol.log
 patrol_done=0
@@ -459,10 +479,11 @@ zero_imgs=$(comm -13 <(printf '%s\n' "$imgs_before") <(printf '%s\n' "$imgs_afte
 [ "${new_imgs:-0}" -eq "${succ:-0}" ] || fail S5 "image_count_mismatch:new=$new_imgs succ=$succ" 6
 log "images verified: new=$new_imgs succ=$succ zero=$zero_imgs"
 
+##----------S6 采集真值末点（exit 7）----------
 # S6 采集真值末点与AMCL末点（必须在关仿真前）
 log "capturing truth pose"
 python3 "$CAPTURE" --finalize \
-  --json "$LOG_DIR/pose_cache.json" \
+  --json "$LOG_DIR/pose_storage.json" \
   --csv "$TRUTH_CSV" \
   --patrol-csv "$CSV" > "$LOG_DIR/truth.log" 2>&1
 rc=$?
@@ -472,6 +493,7 @@ if [ $rc -ne 0 ]; then
 fi
 tail -n 1 "$TRUTH_CSV"
 
+##----------S7 收摊与复检（exit 8）----------
 # S7 结束：显式收摊并复检，收不干净则返回非 0（TEARDOWN_DONE 保证 trap 不会重复执行）
 log "log dir: $LOG_DIR"
 log "summary: rounds=$rounds_done images=$new_imgs/$succ csv_rows=$rows_before->$rows_now"
