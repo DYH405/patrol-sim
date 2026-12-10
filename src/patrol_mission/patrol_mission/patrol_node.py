@@ -1,13 +1,15 @@
-from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import PoseStamped, PoseWithCovarianceStamped
 from nav2_simple_commander.robot_navigator import BasicNavigator,TaskResult
 import rclpy
 import sys
 import time
 from rclpy.node import Node
+from rclpy.qos import qos_profile_sensor_data
 from tf2_ros import TransformListener,Buffer  # 坐标监听器
 from tf_transformations import euler_from_quaternion,quaternion_from_euler 
 from patrol_interfaces.srv import SpeechText
 from patrol_interfaces.srv import CaptureImage
+from lifecycle_msgs.srv import GetState
 import csv # 实验指标落盘
 from datetime import datetime
 from pathlib import Path
@@ -30,6 +32,11 @@ class PatrolNode(BasicNavigator):
 
         # 客户端-图像处理
         self.capture_client_ = self.create_client(CaptureImage,'capture_image')
+
+        # 仅用于确认 AMCL 已收到 initial_pose：收到 /amcl_pose 即置位
+        self.amcl_pose_seen = False
+        self.create_subscription(PoseWithCovarianceStamped, '/amcl_pose',
+                                 self.on_amcl_pose, qos_profile_sensor_data)
 
         # 重试机制
         self.declare_parameter('nav_retry_count', 2) # 导航重试次数
@@ -84,6 +91,40 @@ class PatrolNode(BasicNavigator):
         pose.pose.orientation.z = quat[2]
         pose.pose.orientation.w = quat[3]
         return pose
+    def on_amcl_pose(self, msg):
+        self.amcl_pose_seen = True
+
+    def wait_nav2_active(self, timeout=60.0):
+        """轮询 Nav2 生命周期：三个节点全部 ACTIVE 才返回 True"""
+        names = ('bt_navigator', 'planner_server', 'controller_server')
+        clients = {name: self.create_client(GetState, f'/{name}/get_state')
+                   for name in names}
+        active = set()
+        attempts = {name: 0 for name in names}
+        start_time = time.time()
+        while time.time() - start_time <= timeout:
+            for name in names:
+                if name in active:
+                    continue
+                attempts[name] += 1
+                self.get_logger().info(f'等待 {name} 激活（第 {attempts[name]} 次）')
+                client = clients[name]
+                if not client.service_is_ready():
+                    continue
+                future = client.call_async(GetState.Request())
+                rclpy.spin_until_future_complete(self, future, timeout_sec=0.3)
+                result = future.result()
+                if result is not None and result.current_state.id == 3: # 3=ACTIVE
+                    active.add(name)
+                    self.get_logger().info(f'{name} 已 ACTIVE')
+            if len(active) == len(names):
+                return True
+            time.sleep(0.3)
+        self.get_logger().error(
+            f'Nav2 未在 {timeout:.0f} 秒内全部 ACTIVE，未激活：'
+            f'{", ".join(n for n in names if n not in active)}')
+        return False
+
     def init_robot_pose(self):
         """
         初始化机器人位姿,本身继承,使用self而不是nav
@@ -92,18 +133,35 @@ class PatrolNode(BasicNavigator):
         init_pose = self.get_pose_by_xyyaw(self.initial_pose[0],
                                            self.initial_pose[1],
                                            self.initial_pose[2])
-        self.setInitialPose(init_pose)
         timeout = 60.0 # 等待 AMCL 确认 initial_pose 的总时限（秒）
         start_time = time.time()
-        while not self.initial_pose_received:
-            if time.time() - start_time > timeout:
-                self.get_logger().error('initial_pose 未被 AMCL 确认，等待超时（60 秒）')
-                return False
-            rclpy.spin_once(self, timeout_sec=0.5) # 有就处理，没有等 0.5 秒再返回
-        if not self.nav_to_pose_client.wait_for_server(timeout_sec=30.0):
-            self.get_logger().error('bt_navigator 30 秒内未就绪')
+        attempt = 0
+        confirmed = False
+        # 单发会在 DDS 发现完成前被丢弃（/initialpose 为 volatile QoS），改为每 2 秒重发一次
+        while True:
+            attempt += 1
+            self.setInitialPose(init_pose)
+            self.get_logger().info(
+                f'第 {attempt} 次发布 initial_pose（已等待 {time.time() - start_time:.1f} 秒）')
+            wait_until = min(time.time() + 2.0, start_time + timeout)
+            while time.time() < wait_until:
+                rclpy.spin_once(self, timeout_sec=0.2) # 处理 /amcl_pose 回调
+                if self.amcl_pose_seen or self.initial_pose_received:
+                    confirmed = True
+                    break
+                try:
+                    self.buffer_.lookup_transform('map', 'odom', rclpy.time.Time())
+                    confirmed = True
+                    break
+                except Exception:
+                    pass
+            if confirmed or time.time() - start_time >= timeout:
+                break
+        if not confirmed:
+            self.get_logger().error(
+                f'initial_pose 未被 AMCL 确认，等待超时（60 秒，已重发 {attempt} 次）')
             return False
-        return True
+        return self.wait_nav2_active()
     def get_target_points(self):
         """
         通过参数点获取目标点集合
@@ -124,8 +182,13 @@ class PatrolNode(BasicNavigator):
         """
         start_time = self.get_clock().now() # 记录开始时间
         timeout = 60.0 # 超时时间
-        if not self.goToPose(target_pose):
-            self.get_logger().warn('导航目标被拒绝')
+        for reject_try in range(3): # 目标被拒：1 秒后重发，最多 3 次
+            if self.goToPose(target_pose):
+                break
+            self.get_logger().warn(f'导航目标被拒绝（{reject_try + 1}/3）')
+            if reject_try < 2:
+                time.sleep(1.0)
+        else:
             return 'rejected', 0.0
         is_timeout = False # 超时标志位
         elapsed = 0.0 # 防御性初始化，避免循环零次执行时 UnboundLocalError

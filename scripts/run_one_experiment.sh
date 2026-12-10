@@ -92,10 +92,10 @@ signal_pid() { # $1 PID $2 TERM|KILL
   fi
 }
 
-wait_topics_gone() { # $1 首轮超时秒(默认 20) $2 二次确认秒(默认 8，0=不做二次确认)
+wait_topics_gone() { # $1 首轮超时秒(默认 10) $2 二次确认秒(默认 8，0=不做二次确认)
   # 必须分行赋值：local 同一行多个赋值时，后面 $((...)) 展开发生在前面变量生效之前，
   # 配合 set -u 会报「timeout: 未绑定的变量」
-  local timeout=${1:-20}
+  local timeout=${1:-10}
   local confirm=${2:-8}
   local deadline
   deadline=$((SECONDS + timeout))
@@ -253,7 +253,7 @@ teardown() {
   # 这里刻意保留二次确认（默认 8 s）：只有「停 daemon 重建图后仍报发布者」才打转 KILL 日志，
   #   否则这句话会把「缓存还没剔除」误写成「TERM 没生效」，掩盖真实原因。
   # 代价：TERM 真没生效时多花约 10 s（2 s 停 daemon + 8 s 确认窗），只在慢路径上出现。
-  wait_topics_gone || log "teardown: TERM 后 20s + daemon 重建确认仍报发布者，转 KILL"
+  wait_topics_gone || log "teardown: TERM 后 10s + daemon 重建确认仍报发布者，转 KILL"
   for pid in "$RVIZ_PID" "$PATROL_PID" "$NAV2_PID" "$GAZEBO_PID" "$CAPTURE_PID"; do
     signal_pid "$pid" KILL
   done
@@ -283,6 +283,20 @@ wait_for_action() { # $1 action名 $2 超时秒
   while [ $elapsed -lt "$timeout" ]; do
     if ros2 action list 2>/dev/null | grep -q -- "$name"; then
       log "action ready: $name (${elapsed}s)"
+      return 0
+    fi
+    sleep 1
+    elapsed=$((elapsed + 1))
+  done
+  return 1
+}
+
+wait_for_lifecycle_active() { # $1 节点全名 $2 超时秒
+  local node=$1 timeout=${2:-120} elapsed=0 state
+  while [ $elapsed -lt "$timeout" ]; do
+    state=$(ros2 lifecycle get "$node" 2>/dev/null | awk '{print $1}')
+    if [ "$state" = "active" ]; then
+      log "lifecycle active: $node (${elapsed}s)"
       return 0
     fi
     sleep 1
@@ -399,7 +413,10 @@ fi
 for topic in $READY_TOPICS; do
   wait_for_topic "$topic" "$READY_TIMEOUT" || fail S3 "topic_missing:$topic" 4
 done
-wait_for_action navigate_to_pose "$ACTION_TIMEOUT" || fail S3 "action_missing:navigate_to_pose" 4
+# lifecycle ACTIVE 才是 Nav2 真正可用：action server 在 configure 阶段就已注册，仅查 action 会抢跑
+for node in /bt_navigator /planner_server /controller_server; do
+  wait_for_lifecycle_active "$node" "$ACTION_TIMEOUT" || fail S3 "lifecycle_inactive:$node" 4
+done
 
 ##----------S4 起末点采集----------
 # S4 先起末点采集（缓存/amcl_pose），再跑一轮巡逻
