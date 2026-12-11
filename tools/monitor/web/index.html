@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>系统实时监控 · Robot Monitor</title>
+<style>
+  :root{
+    --bg:#f5f7fa;--panel:#fff;--ink:#1f2430;--muted:#6b7280;--line:#e5e9f0;
+    --green:#16a34a;--green-bg:#dcfce7;--yellow:#d97706;--yellow-bg:#fef3c7;
+    --red:#dc2626;--red-bg:#fee2e2;--gray:#9ca3af;--gray-bg:#f3f4f6;
+    --accent:#4f46e5;
+    --shadow:0 1px 3px rgba(16,24,40,.06);--radius:12px;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;line-height:1.55}
+  .wrap{max-width:1120px;margin:0 auto;padding:20px 20px 60px}
+  a{color:var(--accent);text-decoration:none}
+  h2{font-size:16px;margin:0;font-weight:650}
+  .sub{color:var(--muted);font-size:12.5px}
+  .mono{font-family:ui-monospace,Consolas,monospace}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:17px 19px;margin-bottom:16px}
+  .ph{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+  .ph .hint{margin-left:auto;font-size:12px;color:var(--muted)}
+
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-bottom:16px}
+  .logo{width:40px;height:40px;border-radius:10px;background:#1f2937;color:#fff;display:grid;place-items:center;font-size:18px;font-weight:700}
+  .ht h1{font-size:18px;margin:0}
+  .spacer{flex:1}
+  .src{display:flex;align-items:center;gap:7px;background:#fff;border:1px solid var(--line);border-radius:9px;padding:6px 9px;box-shadow:var(--shadow)}
+  .src input{border:0;outline:0;font-size:12px;width:230px;font-family:ui-monospace,Consolas,monospace;color:#374151}
+  .src button{border:0;background:var(--accent);color:#fff;border-radius:6px;padding:5px 10px;font-size:12px;cursor:pointer}
+  .live{display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;font-size:12.5px;font-weight:700;max-width:360px}
+  .live.green{background:var(--green-bg);color:var(--green)}
+  .live.yellow{background:var(--yellow-bg);color:var(--yellow)}
+  .live.red{background:var(--red-bg);color:var(--red)}
+  .live.gray{background:var(--gray-bg);color:var(--gray)}
+  .live .dot{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+  .live .txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+  .alert{display:none;border-radius:10px;padding:11px 15px;font-size:13px;margin-bottom:16px;font-weight:600}
+  .alert.show{display:block}
+  .alert.gray{background:var(--gray-bg);color:#4b5563;border:1px solid #d1d5db}
+  body.stale .led.green,body.stale .led.yellow,body.stale .led.red{background:var(--gray);box-shadow:none}
+  body.stale .tnode,body.stale .sm,body.stale .kvi,body.stale .tfnode{border-left-color:var(--gray)!important}
+  body.stale .pill.green,body.stale .pill.yellow,body.stale .pill.red{background:var(--gray-bg);color:var(--gray)}
+
+  /* 接入自检 */
+  .diag{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
+  .di{border:1px solid var(--line);border-left:4px solid var(--gray);border-radius:9px;padding:10px 12px;background:#fff;min-width:0}
+  .di.green{border-left-color:var(--green)} .di.yellow{border-left-color:var(--yellow)} .di.red{border-left-color:var(--red)} .di.gray{border-left-color:var(--gray)}
+  .di .dk{font-size:11.5px;color:var(--muted)}
+  .di .dv{font-size:13px;font-weight:650;margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .di .dv.mono{font-family:ui-monospace,Consolas,monospace;font-size:12px}
+  .diagfix{display:none;margin-top:12px;border-radius:8px;padding:10px 13px;font-size:12.5px;line-height:1.7}
+  .diagfix.show{display:block}
+  .diagfix.green{background:var(--green-bg);color:var(--green)}
+  .diagfix.yellow{background:var(--yellow-bg);color:var(--yellow)}
+  .diagfix.red{background:var(--red-bg);color:var(--red)}
+  .diagfix.gray{background:var(--gray-bg);color:#4b5563}
+  .diagfix code{font-family:ui-monospace,Consolas,monospace;background:rgba(0,0,0,.05);padding:1px 5px;border-radius:4px}
+
+  /* 拓扑：随容器自适应，窄屏单列 */
+  .topo-scroll{padding:4px 0 8px}
+  .topo{width:100%;margin:0}
+  .topo-procs{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch}
+  .topo-topics{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:14px;padding-top:14px;border-top:1px dashed #cbd5e1}
+  .tnode{position:relative;flex:1 1 170px;min-width:0;border:1px solid var(--line);border-left:4px solid var(--gray);border-radius:10px;background:#fff;padding:9px 12px;cursor:pointer;box-shadow:var(--shadow);transition:transform .14s}
+  .tnode:hover{transform:translateY(-2px)}
+  .tnode.green{border-left-color:var(--green)}
+  .tnode.yellow{border-left-color:var(--yellow)}
+  .tnode.red{border-left-color:var(--red)}
+  .tnode.gray{border-left-color:var(--gray)}
+  .tnode .t1{display:flex;align-items:center;gap:6px;font-weight:650;font-size:13.5px;min-width:0}
+  .tnode .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tnode .st{font-size:11px;font-weight:600;color:var(--muted);flex:none}
+  .tnode .t2{font-size:11.5px;color:var(--muted);margin-top:4px;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tnode .t3{font-size:10.5px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tnode .rs{font-size:10.5px;color:var(--muted);margin-left:auto;white-space:nowrap;flex:none}
+  .tnode .rs.tag{font-size:10.5px;padding:0 6px;border-radius:6px;background:#f1f5f9;color:#64748b}
+  .led{width:10px;height:10px;border-radius:50%;flex:none;background:var(--gray)}
+  .led.green{background:var(--green);box-shadow:0 0 0 3px var(--green-bg)}
+  .led.yellow{background:var(--yellow);box-shadow:0 0 0 3px var(--yellow-bg)}
+  .led.red{background:var(--red);box-shadow:0 0 0 3px var(--red-bg)}
+  .led.gray{background:var(--gray);box-shadow:0 0 0 3px var(--gray-bg)}
+  .raw{display:none;margin-top:8px;padding:9px 11px;background:#f9fafb;border:1px solid var(--line);border-radius:8px;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;white-space:pre-wrap;word-break:break-all;color:#374151;max-height:150px;overflow:auto}
+  .raw.open{display:block}
+
+  /* 阶段灯 */
+  .stage-mini{display:flex;gap:12px;flex-wrap:wrap;margin-top:6px}
+  .sm{display:flex;align-items:center;gap:8px;border:1px solid var(--line);border-left:4px solid var(--gray);border-radius:9px;padding:9px 13px;background:#fff;min-width:190px}
+  .sm.green{border-left-color:var(--green)} .sm.yellow{border-left-color:var(--yellow)} .sm.red{border-left-color:var(--red)} .sm.gray{border-left-color:var(--gray)}
+  .sm .nm{font-weight:600}
+  .sm .st{font-size:11px;color:var(--muted);flex:none}
+  .sm .rs{font-size:11.5px;color:var(--muted);margin-left:auto;text-align:right;max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+  /* 表格 */
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:8px 9px;border-bottom:1px solid var(--line)}
+  th{font-size:11.5px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.3px}
+  tr:last-child td{border-bottom:0}
+  td.num{font-family:ui-monospace,Consolas,monospace;font-variant-numeric:tabular-nums}
+  .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700}
+  .pill.green{color:var(--green);background:var(--green-bg)}
+  .pill.yellow{color:var(--yellow);background:var(--yellow-bg)}
+  .pill.red{color:var(--red);background:var(--red-bg)}
+  .pill.gray{color:var(--gray);background:var(--gray-bg)}
+  .spark{width:120px;height:26px;vertical-align:middle}
+  .rowclick{cursor:pointer}
+  .rowclick:hover{background:#fafbfc}
+  .caret{display:inline-block;width:12px;color:var(--muted);font-size:10px}
+
+  .kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+  .kvi{border:1px solid var(--line);border-left:4px solid var(--gray);border-radius:9px;padding:10px 12px;background:#fff;display:flex;align-items:center;gap:9px}
+  .kvi.green{border-left-color:var(--green)} .kvi.yellow{border-left-color:var(--yellow)} .kvi.red{border-left-color:var(--red)} .kvi.gray{border-left-color:var(--gray)}
+  .kvi .k{font-size:12px;color:var(--muted)}
+  .kvi .v{margin-left:auto;font-size:13px;font-weight:600;font-family:ui-monospace,Consolas,monospace}
+  .kvi .rs{font-size:11px;color:var(--muted);text-align:right;max-width:150px}
+
+  .tfchain{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+  .tfnode{border:1px solid var(--line);border-left:4px solid var(--gray);border-radius:8px;padding:7px 11px;background:#fff;font-size:12.5px;font-family:ui-monospace,Consolas,monospace;display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+  .tfnode.green{border-left-color:var(--green)} .tfnode.yellow{border-left-color:var(--yellow)} .tfnode.red{border-left-color:var(--red)} .tfnode.gray{border-left-color:var(--gray)}
+  .tfnode .st{font-family:-apple-system,'PingFang SC',sans-serif;font-size:11px;font-weight:600;color:var(--muted)}
+  .tfnode .rs{font-family:-apple-system,'PingFang SC',sans-serif;font-size:11px;color:var(--muted);max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .tfnode .t3{flex-basis:100%;font-size:10.5px;color:var(--muted);font-family:ui-monospace,Consolas,monospace}
+
+  .ev{display:flex;gap:11px;padding:7px 0;border-bottom:1px dashed var(--line)}
+  .ev:last-child{border-bottom:0}
+  .ev .t{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--muted);flex:none;width:72px}
+  .ev .tx{font-size:13px}
+  .ev .lv{font-size:11px;padding:1px 7px;border-radius:5px;flex:none}
+
+  footer{text-align:center;color:var(--muted);font-size:12px;margin-top:28px;padding-top:18px;border-top:1px solid var(--line);line-height:1.9}
+  .note{background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:10px;padding:11px 14px;font-size:12.5px;margin-top:14px}
+  @media(max-width:760px){.src input{width:150px}.spark{width:70px}.topo-procs{flex-direction:column}.tnode{flex:none;width:100%}.tfnode .rs{max-width:100%;white-space:normal}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="logo">M</div>
+  <div class="ht"><h1>系统实时监控</h1><div class="sub">1 Hz · 进程 / 话题 / TF / 导航 / 系统</div></div>
+  <div class="spacer"></div>
+  <div class="src">
+    <input id="srcInput" type="text" placeholder="/latest.json" />
+    <button id="srcBtn">切换</button>
+  </div>
+  <span class="live gray" id="liveBadge"><span class="dot"></span><span class="txt" id="liveText">连接中</span></span>
+</header>
+
+<div class="alert gray" id="alert"></div>
+
+<section class="panel" id="diagPanel">
+  <div class="ph"><h2>接入自检</h2><span class="hint">数据源连通状态与故障定位</span></div>
+  <div class="diag">
+    <div class="di gray" id="di-src"><div class="dk">数据源地址</div><div class="dv mono" id="dv-src">—</div></div>
+    <div class="di gray" id="di-state"><div class="dk">连接状态</div><div class="dv" id="dv-state">检测中</div></div>
+    <div class="di gray" id="di-last"><div class="dk">最近成功接收</div><div class="dv" id="dv-last">—</div></div>
+    <div class="di gray" id="di-seq"><div class="dk">累计帧 / seq</div><div class="dv mono" id="dv-seq">—</div></div>
+  </div>
+  <div class="diagfix gray" id="diagfix"></div>
+</section>
+
+<section class="panel">
+  <div class="ph"><h2>系统拓扑</h2><span class="hint">按启动顺序；点框展开原始数据</span></div>
+  <div class="topo-scroll">
+    <div class="topo" id="topo">
+      <div class="topo-procs" id="topoProcs"></div>
+      <div class="topo-topics" id="topoTopics"></div>
+    </div>
+  </div>
+  <div class="stage-mini" id="stages"></div>
+</section>
+
+<section class="panel">
+  <div class="ph"><h2>话题频率</h2><span class="hint">期望 vs 实测 + 最近 60 秒；点行展开原始数据</span></div>
+  <table>
+    <thead><tr><th>话题</th><th>状态</th><th>期望 Hz</th><th>实测 Hz</th><th>说明</th><th>最近 60 秒</th></tr></thead>
+    <tbody id="topics"></tbody>
+  </table>
+</section>
+
+<section class="panel">
+  <div class="ph"><h2>TF 链</h2><span class="hint">坐标变换可用性</span></div>
+  <div class="tfchain" id="tf"></div>
+</section>
+
+<section class="panel">
+  <div class="ph"><h2>导航状态</h2><span class="hint">当前任务与位姿</span></div>
+  <div class="kv" id="nav"></div>
+</section>
+
+<section class="panel">
+  <div class="ph"><h2>系统资源</h2><span class="hint">CPU / 内存 / 负载</span></div>
+  <div class="kv" id="res"></div>
+</section>
+
+<section class="panel">
+  <div class="ph"><h2>事件时间线</h2><span class="hint">最近事件</span></div>
+  <div id="events"></div>
+</section>
+
+<div class="note" id="corsNote" style="display:none">
+  跨域取数失败。若页面与采集端不同源，采集端的只读 HTTP 需带 CORS 响应头（<code>Access-Control-Allow-Origin: *</code>），否则浏览器会拦掉 fetch。页面本身不会回退到任何假数据。
+</div>
+
+<footer>
+  采集端 <span class="mono" id="footGen">—</span> · 采样周期 1 秒 · seq <span class="mono" id="footSeq">—</span> · 页面 v3
+</footer>
+</div>
+
+<script>
+/* =========================================================
+   字段适配层：真实样例到了，只改这一个函数。
+   内部统一结构：
+   { seq, generatedEpoch, generatedAt, status, reason,
+     processes:[{name,status,reason}],
+     stages:[{name,status,reason}],
+     topics:[{name,expected,actual,status,reason,history,raw}],
+     tf:[{name,status,reason}], navigation:{}, resources:{},
+     events:[{time,level,status,text}] }
+   注意：_note 是样例里的说明字段，真实输出没有 —— 不读取。
+   ========================================================= */
+const pick = (o, keys, d) => { for (const k of keys) if (o && o[k] !== undefined && o[k] !== null) return o[k]; return d; };
+const txt = (v) => (v === undefined || v === null || v === '') ? '—' : String(v);
+const num = (v) => (v === undefined || v === null) ? '—' : String(v);
+const toList = (v) => {
+  if (Array.isArray(v)) return v;
+  if (v && typeof v === 'object') return Object.keys(v).map(k => typeof v[k] === 'object' ? Object.assign({name:k}, v[k]) : {name:k, status:String(v[k])});
+  return [];
+};
+const normStatus = (v) => ['green','yellow','red','gray'].includes(String(v||'').toLowerCase()) ? String(v).toLowerCase() : 'gray';
+const STATUS_TEXT = {green:'正常', yellow:'注意', red:'异常', gray:'未知'};
+function parseEpoch(v){
+  if (typeof v === 'number') return v > 1e12 ? v/1000 : v;
+  if (typeof v === 'string'){
+    const n = Number(v);
+    if (isFinite(n) && n > 0) return n > 1e12 ? n/1000 : n;
+    const t = Date.parse(v);
+    if (!isNaN(t)) return t/1000;
+  }
+  return null;
+}
+
+function normalize(raw){
+  const r = raw || {};
+  const overall = (r.overall && typeof r.overall === 'object') ? r.overall : {};
+  const series = (r.series && r.series.topics) || {};
+  const topics = toList(pick(r, ['topics','topic_rates','rates'], [])).map(t => {
+    const topicName = txt(pick(t, ['name','topic'], '—'));
+    const hist = pick(t, ['history','hz_history','recent','sparkline','window'], series[topicName] || []);
+    return {
+      name:   txt(pick(t, ['name','topic'], '—')),
+      expected: pick(t, ['expected_hz','expected','expect_hz'], undefined),
+      actual:   pick(t, ['actual_hz','hz','actual','measured'], undefined),
+      status: normStatus(pick(t, ['status'], 'gray')),
+      reason: txt(pick(t, ['reason','message','info'])),
+      history: Array.isArray(hist) ? hist : [],
+      raw: t
+    };
+  });
+  const procs = toList(pick(r, ['processes','procs','nodes'], [])).map(p => ({
+    name: txt(pick(p, ['name','process','node'], '—')),
+    status: normStatus(pick(p, ['status'], 'gray')),
+    reason: txt(pick(p, ['reason','message'])),
+    pids: Array.isArray(pick(p, ['pids'], [])) ? pick(p, ['pids'], []) : [],
+    rss_mb: pick(p, ['rss_mb'], undefined),
+    optional: pick(p, ['optional'], false) === true
+  }));
+  const order = ['gzserver','nav2','rviz2','patrol_node'];
+  procs.sort((a,b) => {
+    const ia = order.findIndex(x => a.name.toLowerCase().includes(x));
+    const ib = order.findIndex(x => b.name.toLowerCase().includes(x));
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+  let stages = toList(pick(r, ['stages','checks','phases'], [])).map(s => ({
+    name: txt(pick(s, ['name','stage','id'], '—')),
+    status: normStatus(pick(s, ['status'], 'gray')),
+    reason: txt(pick(s, ['reason','message','value']))
+  }));
+  if (!stages.length){
+    // 我们的 schema 没有 stages：从 /clock + nav.lifecycle 展开成阶段灯
+    const clock = (r.topics || {})['/clock'];
+    if (clock) {
+      stages.push({name:'/clock', status:normStatus(clock.status), reason:txt(clock.reason)});
+    }
+    const life = (r.nav && r.nav.lifecycle) || {};
+    Object.keys(life).forEach(name => {
+      const item = life[name] || {};
+      stages.push({name:name, status:normStatus(item.status), reason:txt(item.reason)});
+    });
+  }
+  const tf = toList(pick(r, ['tf','tf_frames','tf_chain','frames'], [])).map(f => ({
+    name: txt(pick(f, ['name','frame','link','parent'], '—')),
+    status: normStatus(pick(f, ['status'], 'gray')),
+    reason: txt(pick(f, ['reason','message'])),
+    age_s: pick(f, ['age_s','age'], undefined),
+    x: pick(f, ['x'], undefined),
+    y: pick(f, ['y'], undefined),
+    yaw: pick(f, ['yaw'], undefined)
+  }));
+  const events = toList(pick(r, ['events','timeline','log'], [])).map(e => {
+    if (typeof e === 'string') {
+      return {time:'—', level:'info', status:'gray', text:e};
+    }
+    return {
+      time: txt(pick(e, ['t','time','ts','timestamp'], '—')),
+      level: txt(pick(e, ['level','severity'], 'info')),
+      status: normStatus(pick(e, ['status'], 'gray')),
+      text: txt(pick(e, ['text','message','msg','event']))
+    };
+  });
+  const ga = r.generated_at;
+  let generatedEpoch = null;
+  let generatedAt = '—';
+  if (ga && typeof ga === 'object'){
+    generatedEpoch = parseEpoch(ga.epoch !== undefined ? ga.epoch : ga.iso);
+    generatedAt = txt(ga.iso);
+  } else {
+    generatedEpoch = parseEpoch(pick(r, ['generated_epoch','epoch','ts'], ga));
+    generatedAt = txt(ga);
+  }
+
+  // nav 拍平一层：action_server / goal_status / lifecycle.<node> 变成独立卡片
+  const navRaw = pick(r, ['navigation','nav','goal'], {}) || {};
+  const navigation = {};
+  const action = navRaw.action_server;
+  if (action) {
+    navigation['action 服务'] = {
+      status: normStatus(action.status), reason: txt(action.reason),
+      value: (action.publishers === undefined || action.publishers === null) ? '—' : '发布者 ' + action.publishers
+    };
+  }
+  const goal = navRaw.goal_status;
+  if (goal) {
+    navigation['最近目标'] = {
+      status: normStatus(goal.status), reason: txt(goal.reason),
+      value: txt(goal.last_status_name)
+    };
+  }
+  const life = navRaw.lifecycle || {};
+  Object.keys(life).forEach(name => {
+    const item = life[name] || {};
+    navigation['lifecycle · ' + name] = {
+      status: normStatus(item.status), reason: txt(item.reason),
+      value: txt(item.state)
+    };
+  });
+
+  // system → 页面资源卡片
+  const sys = pick(r, ['system','resources','resource'], {}) || {};
+  const resources = {};
+  if (Object.keys(sys).length) {
+    const sysStatus = normStatus(sys.status);
+    const sysReason = txt(sys.reason);
+    resources['CPU'] = {
+      status: sysStatus, reason: sysReason,
+      value: (typeof sys.cpu_percent === 'number') ? sys.cpu_percent.toFixed(1) + '%' : '—'
+    };
+    const memValue = (sys.mem_used_mb !== undefined && sys.mem_total_mb !== undefined)
+      ? sys.mem_used_mb + ' / ' + sys.mem_total_mb + ' MB'
+      : ((typeof sys.mem_percent === 'number') ? sys.mem_percent.toFixed(1) + '%' : '—');
+    resources['内存'] = {status: sysStatus, reason: sysReason, value: memValue};
+    resources['负载 load1'] = {
+      status: sysStatus, reason: sysReason,
+      value: (typeof sys.load1 === 'number') ? String(sys.load1) : '—'
+    };
+  }
+
+  return {
+    seq: pick(r, ['seq','sequence'], null),
+    generatedEpoch: generatedEpoch,
+    generatedAt: generatedAt,
+    status: normStatus(pick(overall, ['status'], pick(r, ['status','overall_status'], 'gray'))),
+    reason: txt(pick(overall, ['reason'], r.reason)),
+    processes: procs, stages: stages, topics: topics, tf: tf,
+    navigation: navigation,
+    resources: resources,
+    events: events,
+    raw: r
+  };
+}
+
+/* =========================================================
+   活性：seq 3s 不涨 或 generated_at 超 5s → 整体置灰
+   ========================================================= */
+const DEFAULT_SRC = '/latest.json';
+let SRC = new URLSearchParams(location.search).get('src') || localStorage.getItem('monitor_src') || DEFAULT_SRC;
+let lastSeq = null, lastSeqChangeAt = 0, everGot = false, lastFetchFail = 0;
+const SEQ_TIMEOUT = 3000;
+
+/* 连接诊断：区分 混合内容/CORS/HTTP错误/JSON格式错/网络不可达/正常 */
+const DIAG = { state:'wait', lastOkAt:0, frames:0, lastSeq:null, errKind:'', detail:'' };
+const DIAG_TEXT = {
+  wait:   {label:'尚未连接', color:'gray',   fix:'', cls:''},
+  ok:     {label:'已连接 · 数据流入', color:'green', fix:'', cls:''},
+  mixed:  {label:'被浏览器拦下（混合内容）', color:'red',
+           fix:'<b>线上页面是 HTTPS，数据源是 HTTP，浏览器会拦截混合内容。</b>这是线上读不到 VM 数据的根本原因。解决办法：把数据源换成 HTTPS 地址，或走公网中转；本地用 http 打开页面则不受此限。', cls:'red'},
+  cors:   {label:'被浏览器拦下（跨域 CORS）', color:'red',
+           fix:'<b>跨域请求被拦。</b>采集端的 HTTP 服务必须带响应头 <code>Access-Control-Allow-Origin: *</code>，否则 fetch 会被浏览器拦截。collector.py 的 --serve 已带该头。', cls:'red'},
+  http:   {label:'HTTP 错误', color:'red',
+           fix:'', cls:'red'},
+  json:   {label:'数据格式错误', color:'red',
+           fix:'<b>地址能连通，但返回的不是合法 JSON。</b>检查采集端是否写完整（应“先写 .tmp 再 rename”原子替换），以及路径是否正确指向 latest.json 而非目录首页。', cls:'red'},
+  net:    {label:'网络不可达', color:'red',
+           fix:'<b>连不上数据源。</b>本机排查：确认采集端已起服务、端口与转发正确（如 <code>127.0.0.1:8080</code>）。手机上 <code>127.0.0.1</code> 指向手机自己，必须填 VM/主机的局域网 IP 或公网地址。', cls:'red'},
+  stale:  {label:'数据中断', color:'gray',
+           fix:'', cls:'gray'}
+};
+function renderDiag(){
+  const t = DIAG_TEXT[DIAG.state] || DIAG_TEXT.wait;
+  const setDi = (id, color) => { const el = document.getElementById(id); el.className = 'di ' + color; };
+  setDi('di-state', t.color);
+  document.getElementById('dv-state').textContent = t.label + (DIAG.state==='http' && DIAG.detail ? ' ' + DIAG.detail : '');
+  document.getElementById('dv-src').textContent = SRC;
+  document.getElementById('dv-last').textContent = DIAG.lastOkAt ? new Date(DIAG.lastOkAt).toLocaleTimeString('zh-CN') : '—';
+  document.getElementById('dv-seq').textContent = DIAG.frames ? (DIAG.frames + ' / ' + (DIAG.lastSeq===null?'—':DIAG.lastSeq)) : '—';
+  const fix = document.getElementById('diagfix');
+  let msg = t.fix;
+  if (DIAG.state==='http') msg = '<b>数据源返回 HTTP ' + DIAG.detail + '。</b>' + (DIAG.detail==='404' ? '端口通了但找不到 latest.json，检查采集端写文件路径。' : '服务返回错误，检查采集端状态。');
+  if (msg){ fix.innerHTML = msg; fix.className = 'diagfix show ' + t.cls; }
+  else { fix.textContent = ''; fix.className = 'diagfix ' + t.cls; }
+}
+function classifyFetchError(e, res){
+  if (res) return {state:'http', detail:String(res.status)};
+  const isHttpsPage = location.protocol === 'https:';
+  const srcIsHttp = /^http:\/\//i.test(SRC);
+  if (isHttpsPage && srcIsHttp) return {state:'mixed', detail:''};
+  const em = String(e && e.message || '');
+  if (/Unexpected token|JSON|position \d/i.test(em)) return {state:'json', detail:''};
+  if (/Failed to fetch|NetworkError|Load failed/i.test(em)) return {state:'cors', detail:''};
+  return {state:'net', detail:em.slice(0,60)};
+}
+
+function effectiveStatus(s){ return document.body.classList.contains('stale') ? 'gray' : s; }
+function liveness(d, now){
+  if (!everGot) return {ok:false, sec:0, why:'尚未收到数据'};
+  if (d.seq !== null && d.seq !== lastSeq){ lastSeq = d.seq; lastSeqChangeAt = now; }
+  let sec = 0, why = '';
+  if (d.seq !== null && now - lastSeqChangeAt > SEQ_TIMEOUT){
+    sec = Math.floor((now - lastSeqChangeAt)/1000);
+    why = 'seq 停更 ' + sec + ' 秒';
+  }
+  if (d.generatedEpoch !== null){
+    const g = Math.floor(now/1000 - d.generatedEpoch);
+    if (g > 5 && g > sec){ sec = g; why = 'generated_at 过期 ' + g + ' 秒'; }
+  }
+  if (lastFetchFail && now - lastFetchFail < 3000){
+    const f = Math.floor((now - lastFetchFail)/1000);
+    if (f > sec){ sec = f; why = 'fetch 失败'; }
+  }
+  return sec > 0 ? {ok:false, sec:sec, why:why} : {ok:true, sec:0, why:''};
+}
+
+/* =========================================================
+   拓扑：CSS 自适应布局，节点增量更新；窄屏单列
+   ========================================================= */
+const topoNodes = {};
+function topoNode(key, container){
+  let n = topoNodes[key];
+  if (!n){
+    n = document.createElement('div'); n.className = 'tnode';
+    n.innerHTML = '<div class="t1"><span class="led gray"></span><span class="nm"></span><span class="st"></span><span class="rs"></span></div><div class="t2"></div><div class="t3"></div><div class="raw"></div>';
+    n.addEventListener('click', () => {
+      const raw = n.querySelector('.raw');
+      if (raw.textContent && raw.textContent !== '—') raw.classList.toggle('open');
+    });
+    container.appendChild(n); topoNodes[key] = n;
+  }
+  return n;
+}
+function renderTopo(d){
+  const procBox = document.getElementById('topoProcs');
+  const topicBox = document.getElementById('topoTopics');
+  d.processes.forEach(p => {
+    const n = topoNode('p:' + p.name, procBox);
+    const s = effectiveStatus(p.status);
+    n.className = 'tnode ' + s;
+    setLed(n.querySelector('.led'), s);
+    n.querySelector('.nm').textContent = p.name;
+    n.querySelector('.st').textContent = STATUS_TEXT[s];
+    const tag = n.querySelector('.rs');
+    tag.textContent = p.optional ? '可选' : '';
+    tag.className = p.optional ? 'rs tag' : 'rs';
+    tag.style.display = p.optional ? '' : 'none';
+    const t2 = n.querySelector('.t2');
+    t2.textContent = p.reason; t2.title = p.reason;
+    const pidText = p.pids.length ? 'pid ' + p.pids.join(',') : 'pid —';
+    const memText = (typeof p.rss_mb === 'number') ? '内存 ' + p.rss_mb.toFixed(1) + ' MB' : '内存 —';
+    const detail = pidText + ' · ' + memText;
+    const t3 = n.querySelector('.t3');
+    t3.textContent = detail; t3.title = detail;
+    n.querySelector('.raw').textContent = JSON.stringify(p.raw || p, null, 2);
+  });
+  d.topics.forEach(t => {
+    const n = topoNode('t:' + t.name, topicBox);
+    const s = effectiveStatus(t.status);
+    n.className = 'tnode ' + s;
+    setLed(n.querySelector('.led'), s);
+    const nm = n.querySelector('.nm');
+    nm.textContent = t.name; nm.title = t.name;
+    n.querySelector('.st').textContent = STATUS_TEXT[s];
+    const rs = n.querySelector('.rs');
+    rs.textContent = num(t.actual) + ' Hz'; rs.className = 'rs'; rs.style.display = '';
+    const t2 = n.querySelector('.t2');
+    t2.textContent = t.reason; t2.title = t.reason;
+    const pubs = (t.raw && t.raw.publishers !== undefined) ? t.raw.publishers : '—';
+    const detail = '期望 ' + (t.expected === undefined ? '—' : num(t.expected)) + ' Hz · 发布者 ' + pubs;
+    const t3 = n.querySelector('.t3');
+    t3.textContent = detail; t3.title = detail;
+    n.querySelector('.raw').textContent = JSON.stringify(t.raw || t, null, 2);
+  });
+}
+
+function setLed(el, s){ el.className = 'led ' + s; }
+function setPill(el, s, t){ el.className = 'pill ' + s; el.textContent = txt(t || STATUS_TEXT[s]); }
+
+const nodesSm = {};
+function renderStages(d){
+  const box = document.getElementById('stages');
+  d.stages.forEach(s => {
+    const key = s.name;
+    let n = nodesSm[key];
+    if (!n){
+      n = document.createElement('div'); n.className = 'sm';
+      n.innerHTML = '<span class="led gray"></span><span class="nm"></span><span class="st"></span><span class="rs"></span>';
+      box.appendChild(n); nodesSm[key] = n;
+    }
+    const st = effectiveStatus(s.status);
+    n.className = 'sm ' + st;
+    setLed(n.children[0], st);
+    n.children[1].textContent = s.name;
+    n.children[2].textContent = STATUS_TEXT[st];
+    n.children[3].textContent = s.reason;
+  });
+}
+
+function sparkPoints(arr){
+  if (!Array.isArray(arr) || arr.length < 2) return '';
+  const vals = arr.map(v => Number(v)).filter(v => isFinite(v));
+  if (vals.length < 2) return '';
+  const w=120,h=26,p=2,min=Math.min.apply(null,vals),max=Math.max.apply(null,vals),span=(max-min)||1;
+  return vals.map((v,i)=> (p+(i/(vals.length-1))*(w-2*p)).toFixed(1)+','+(h-p-((v-min)/span)*(h-2*p)).toFixed(1)).join(' ');
+}
+const nodes = {topics:{}, tf:{}, nav:{}, res:{}, events:{}};
+function renderTopics(d){
+  const box = document.getElementById('topics');
+  d.topics.forEach(t => {
+    const key = t.name;
+    let n = nodes.topics[key];
+    if (!n){
+      const tr = document.createElement('tr'); tr.className = 'rowclick';
+      tr.innerHTML = '<td><span class="caret">▸</span><span class="nm mono"></span><div class="raw"></div></td>' +
+        '<td><span class="pill gray"></span></td><td class="num"></td><td class="num"></td><td class="rs"></td>' +
+        '<td><svg class="spark" viewBox="0 0 120 26" preserveAspectRatio="none"><polyline fill="none" stroke="currentColor" stroke-width="1.5" points=""/></svg></td>';
+      tr.addEventListener('click', () => {
+        tr.querySelector('.raw').classList.toggle('open');
+        tr.querySelector('.caret').textContent = tr.querySelector('.raw').classList.contains('open') ? '▾' : '▸';
+      });
+      box.appendChild(tr); n = tr; nodes.topics[key] = n;
+    }
+    const s = effectiveStatus(t.status);
+    setPill(n.children[1].children[0], s);
+    n.children[0].querySelector('.nm').textContent = t.name;
+    n.children[2].textContent = t.expected === undefined ? '—' : num(t.expected);
+    n.children[3].textContent = t.actual === undefined ? '—' : num(t.actual);
+    n.children[4].textContent = t.reason;
+    n.querySelector('polyline').setAttribute('points', document.body.classList.contains('stale') ? '' : sparkPoints(t.history));
+    n.querySelector('.raw').textContent = JSON.stringify(t.raw, null, 2);
+  });
+}
+function fmt2(v){ return (typeof v === 'number' && isFinite(v)) ? v.toFixed(2) : '—'; }
+function renderTf(d){
+  const box = document.getElementById('tf');
+  d.tf.forEach(f => {
+    const key = f.name;
+    let n = nodes.tf[key];
+    if (!n){
+      n = document.createElement('div'); n.className = 'tfnode';
+      n.innerHTML = '<span class="led gray"></span><span class="nm"></span><span class="st"></span><span class="rs"></span><span class="t3"></span>';
+      box.appendChild(n); nodes.tf[key] = n;
+    }
+    const s = effectiveStatus(f.status);
+    n.className = 'tfnode ' + s;
+    setLed(n.children[0], s);
+    n.children[1].textContent = f.name;
+    n.children[2].textContent = STATUS_TEXT[s];
+    n.children[3].textContent = f.reason; n.children[3].title = f.reason;
+    const age = (typeof f.age_s === 'number') ? f.age_s.toFixed(2) + ' s' : '—';
+    const detail = 'age ' + age + ' · x ' + fmt2(f.x) + ' · y ' + fmt2(f.y) + ' · yaw ' + fmt2(f.yaw);
+    n.children[4].textContent = detail; n.children[4].title = detail;
+  });
+}
+function kvItem(box, key){
+  let n = nodes[box][key];
+  if (!n){
+    n = document.createElement('div'); n.className = 'kvi';
+    n.innerHTML = '<span class="led gray"></span><span class="k"></span><span class="v"></span><span class="rs"></span>';
+    document.getElementById(box).appendChild(n); nodes[box][key] = n;
+  }
+  return n;
+}
+function renderKV(d, box, o){
+  Object.keys(o).forEach(k => {
+    const v = o[k], isObj = v && typeof v === 'object';
+    const n = kvItem(box, k);
+    const s = effectiveStatus(isObj ? normStatus(pick(v,['status'],'gray')) : 'gray');
+    n.className = 'kvi ' + s;
+    setLed(n.children[0], s);
+    n.children[1].textContent = k;
+    n.children[2].textContent = isObj ? txt(pick(v,['value','text','name','percent','usage'], '—')) : txt(v);
+    n.children[3].textContent = isObj ? txt(pick(v,['reason','message'])) : '';
+  });
+}
+function eventTime(v){
+  if (!v || v === '—') return '—';
+  const m = String(v).match(/T(\d{2}):(\d{2}):(\d{2})/);
+  if (m) return m[1] + ':' + m[2] + ':' + m[3];
+  const d = new Date(v);
+  if (!isNaN(d.getTime())) return d.toLocaleTimeString('zh-CN', {hour12:false});
+  return txt(v);
+}
+function renderEvents(d){
+  const box = document.getElementById('events');
+  let ph = nodes.events.__empty;
+  if (!ph){
+    ph = document.createElement('div'); ph.className = 'ev';
+    ph.innerHTML = '<span class="t">—</span><span class="tx">无事件</span>';
+    box.appendChild(ph); nodes.events.__empty = ph;
+  }
+  ph.style.display = d.events.length ? 'none' : '';
+  d.events.forEach((e,i) => {
+    const key = 'e' + i;
+    let n = nodes.events[key];
+    if (!n){
+      n = document.createElement('div'); n.className = 'ev';
+      n.innerHTML = '<span class="t"></span><span class="lv"></span><span class="tx"></span>';
+      box.appendChild(n); nodes.events[key] = n;
+    }
+    n.children[1].style.display = 'none';
+    n.children[0].textContent = eventTime(e.time);
+    n.children[2].textContent = e.text;
+  });
+  Object.keys(nodes.events).forEach(k => {
+    if (k === '__empty') return;
+    if (Number(k.slice(1)) >= d.events.length) {
+      nodes.events[k].remove(); delete nodes.events[k];
+    }
+  });
+}
+
+function render(d, now){
+  const lv = liveness(d, now);
+  const stale = !lv.ok;
+  document.body.classList.toggle('stale', stale);
+  const badge = document.getElementById('liveBadge');
+  badge.className = 'live ' + (stale ? 'gray' : effectiveStatus(d.status));
+  document.getElementById('liveText').textContent = stale ? '数据中断 ' + lv.sec + 's' : (STATUS_TEXT[effectiveStatus(d.status)] + (d.reason !== '—' ? ' · ' + d.reason : ''));
+  const alert = document.getElementById('alert');
+  if (stale){
+    alert.className = 'alert gray show';
+    alert.textContent = '⚠ 数据中断 ' + lv.sec + ' 秒（' + lv.why + '）—— 所有状态已置灰，不保留上一次的绿灯。';
+  } else {
+    alert.className = 'alert gray'; alert.textContent = '';
+  }
+  renderTopo(d); renderStages(d); renderTopics(d); renderTf(d);
+  renderKV(d, 'nav', d.navigation); renderKV(d, 'res', d.resources); renderEvents(d);
+  document.getElementById('footGen').textContent = d.generatedAt !== '—' ? d.generatedAt : '—';
+  document.getElementById('footSeq').textContent = d.seq === null ? '—' : d.seq;
+}
+
+function updateDiagFromLiveness(lv){
+  if (DIAG.state==='ok' || DIAG.state==='stale'){
+    DIAG.state = lv.ok ? 'ok' : 'stale';
+    renderDiag();
+  }
+}
+
+async function tick(){
+  const now = Date.now();
+  const mixed = (location.protocol==='https:' && /^http:\/\//i.test(SRC));
+  if (mixed){
+    DIAG.state='mixed'; lastFetchFail=Date.now();
+    document.getElementById('corsNote').style.display='block';
+    renderDiag(); render(normalize({}), Date.now()); return;
+  }
+  try{
+    const res = await fetch(SRC, {cache:'no-store'});
+    if (!res.ok){ const c = classifyFetchError(null, res); DIAG.state=c.state; DIAG.detail=c.detail; throw new Error('HTTP '+res.status); }
+    let raw;
+    try{ raw = await res.json(); }
+    catch(je){ const c = classifyFetchError(je); DIAG.state=c.state; throw je; }
+    lastFetchFail = 0; everGot = true;
+    DIAG.state='ok'; DIAG.lastOkAt=Date.now(); DIAG.frames++;
+    if (raw && raw.seq !== undefined) DIAG.lastSeq = raw.seq;
+    document.getElementById('corsNote').style.display = 'none';
+    render(normalize(raw), Date.now());
+    renderDiag();
+    updateDiagFromLiveness(liveness(normalize(raw), Date.now()));
+  }catch(e){
+    lastFetchFail = Date.now();
+    if (DIAG.state!=='http' && DIAG.state!=='json' && DIAG.state!=='mixed'){
+      const c = classifyFetchError(e); DIAG.state=c.state; DIAG.detail=c.detail;
+    }
+    document.getElementById('corsNote').style.display = 'block';
+    renderDiag();
+    render(normalize({}), Date.now());
+  }
+}
+
+document.getElementById('srcInput').value = SRC;
+function applySrc(){
+  const v = document.getElementById('srcInput').value.trim();
+  if (!v) return;
+  SRC = v; localStorage.setItem('monitor_src', v);
+  everGot = false; lastSeq = null; lastSeqChangeAt = Date.now();
+  DIAG.state='wait'; DIAG.lastOkAt=0; DIAG.frames=0; DIAG.lastSeq=null; DIAG.detail='';
+  renderDiag(); tick();
+}
+document.getElementById('srcBtn').addEventListener('click', applySrc);
+document.getElementById('srcInput').addEventListener('keydown', e => { if (e.key === 'Enter') applySrc(); });
+
+setInterval(tick, 1000);
+tick();
+</script>
+</body>
+</html>

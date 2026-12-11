@@ -1,0 +1,235 @@
+{
+  "_note": "接口样例：字段与 collector.py 输出一致，数值为示意，不是实测。",
+  "schema": 2,
+  "seq": 129,
+  "generated_at": {
+    "iso": "2026-12-02T18:41:10+08:00",
+    "epoch": 1796208070.877
+  },
+  "mode": "once",
+  "window_s": 5.0,
+  "rtf": 1.0,
+  "ros_available": true,
+  "overall": {
+    "status": "red",
+    "reason": "卡在 nav2：Nav2 未启动；green 12 / yellow 1 / red 2 / gray 9；异常：processes.nav2、processes.patrol_node"
+  },
+  "processes": {
+    "gzserver": {
+      "status": "green",
+      "reason": "运行中：pid=4211",
+      "optional": false,
+      "pids": [4211],
+      "rss_mb": 418.6
+    },
+    "nav2": {
+      "status": "red",
+      "reason": "未检测到进程",
+      "optional": false,
+      "pids": [],
+      "rss_mb": null
+    },
+    "rviz2": {
+      "status": "yellow",
+      "reason": "未检测到进程（可选组件）",
+      "optional": true,
+      "pids": [],
+      "rss_mb": null
+    },
+    "patrol_node": {
+      "status": "red",
+      "reason": "未检测到进程",
+      "optional": false,
+      "pids": [],
+      "rss_mb": null
+    }
+  },
+  "topics": {
+    "/clock": {
+      "status": "green",
+      "reason": "仿真时钟在走：窗口内 249 帧，实时因子 1.00",
+      "hz": 49.8,
+      "expected_hz": 0.0,
+      "frames": 249,
+      "publishers": 1,
+      "zero_policy": "red"
+    },
+    "/odom": {
+      "status": "green",
+      "reason": "实测 49.60 Hz（期望 50.00×rtf 1.00=50.00 Hz）",
+      "hz": 49.6,
+      "expected_hz": 50.0,
+      "expected_hz_effective": 50.0,
+      "frames": 248,
+      "publishers": 1,
+      "zero_policy": "red"
+    },
+    "/scan": {
+      "status": "green",
+      "reason": "实测 10.00 Hz（期望 10.00×rtf 1.00=10.00 Hz）",
+      "hz": 10.0,
+      "expected_hz": 10.0,
+      "expected_hz_effective": 10.0,
+      "frames": 50,
+      "publishers": 1,
+      "zero_policy": "red"
+    },
+    "/imu": {
+      "status": "green",
+      "reason": "实测 49.80 Hz（期望 50.00×rtf 1.00=50.00 Hz）",
+      "hz": 49.8,
+      "expected_hz": 50.0,
+      "expected_hz_effective": 50.0,
+      "frames": 249,
+      "publishers": 1,
+      "zero_policy": "red"
+    },
+    "/tf": {
+      "status": "green",
+      "reason": "窗口内 498 帧（事件式，只判有无）",
+      "hz": 99.6,
+      "expected_hz": 0.0,
+      "frames": 498,
+      "publishers": 2,
+      "zero_policy": "red"
+    },
+    "/tf_static": {
+      "status": "green",
+      "reason": "窗口内 1 帧（事件式，只判有无）",
+      "hz": 0.2,
+      "expected_hz": 0.0,
+      "frames": 1,
+      "publishers": 1,
+      "zero_policy": "gray"
+    },
+    "/amcl_pose": {
+      "status": "gray",
+      "reason": "窗口内 0 帧，且无发布者（系统未启动？）",
+      "hz": 0.0,
+      "expected_hz": 0.2,
+      "frames": 0,
+      "publishers": 0,
+      "zero_policy": "yellow"
+    },
+    "/plan": {
+      "status": "gray",
+      "reason": "窗口内 0 帧，且无发布者（系统未启动？）",
+      "hz": 0.0,
+      "expected_hz": 0.2,
+      "frames": 0,
+      "publishers": 0,
+      "zero_policy": "gray"
+    }
+  },
+  "tf": {
+    "map->odom": {
+      "status": "gray",
+      "reason": "查不到该变换（ExtrapolationException）",
+      "age_s": null,
+      "x": null,
+      "y": null,
+      "yaw": null
+    },
+    "odom->base_footprint": {
+      "status": "green",
+      "reason": "变换可查",
+      "age_s": 0.02,
+      "x": 0.0,
+      "y": 0.0,
+      "yaw": 0.0
+    },
+    "base_link->lidar_link": {
+      "status": "green",
+      "reason": "静态变换（固定安装）",
+      "age_s": null,
+      "x": -0.1,
+      "y": 0.0,
+      "yaw": 0.0
+    },
+    "base_link->imu_link": {
+      "status": "green",
+      "reason": "静态变换（固定安装）",
+      "age_s": null,
+      "x": 0.0,
+      "y": 0.0,
+      "yaw": 0.0
+    },
+    "base_link->camera_link": {
+      "status": "green",
+      "reason": "静态变换（固定安装）",
+      "age_s": null,
+      "x": 0.145,
+      "y": 0.0,
+      "yaw": 0.0
+    }
+  },
+  "nav": {
+    "action_server": {
+      "status": "gray",
+      "reason": "无 /navigate_to_pose/_action/status 发布者（Nav2 未启动？）",
+      "publishers": 0
+    },
+    "goal_status": {
+      "status": "gray",
+      "reason": "窗口内未收到 action 状态（无目标或服务未起）",
+      "last_status": null,
+      "last_status_name": null,
+      "age_s": null
+    },
+    "lifecycle": {
+      "controller_server": {
+        "status": "gray",
+        "reason": "服务 /controller_server/get_state 未就绪（节点未启动或未激活）",
+        "state": null,
+        "state_id": null
+      },
+      "planner_server": {
+        "status": "gray",
+        "reason": "服务 /planner_server/get_state 未就绪（节点未启动或未激活）",
+        "state": null,
+        "state_id": null
+      },
+      "bt_navigator": {
+        "status": "gray",
+        "reason": "服务 /bt_navigator/get_state 未就绪（节点未启动或未激活）",
+        "state": null,
+        "state_id": null
+      },
+      "amcl": {
+        "status": "gray",
+        "reason": "服务 /amcl/get_state 未就绪（节点未启动或未激活）",
+        "state": null,
+        "state_id": null
+      }
+    }
+  },
+  "system": {
+    "status": "green",
+    "reason": "CPU 21.7%，内存 39.8%",
+    "cpu_percent": 21.7,
+    "mem_percent": 39.8,
+    "load1": 0.92,
+    "mem_total_mb": 15984.2,
+    "mem_used_mb": 6362.1,
+    "rtf": 1.0
+  },
+  "series": {
+    "window_s": 5.0,
+    "step_s": 1.0,
+    "topics": {
+      "/clock": [50, 50, 49, 50, 50],
+      "/odom": [50, 49, 50, 50, 49],
+      "/scan": [10, 10, 10, 10, 10],
+      "/imu": [50, 50, 50, 50, 49],
+      "/tf": [100, 99, 100, 99, 100],
+      "/tf_static": [1, 0, 0, 0, 0],
+      "/amcl_pose": [0, 0, 0, 0, 0],
+      "/plan": [0, 0, 0, 0, 0]
+    }
+  },
+  "events": [
+    {"t": "2026-12-02T18:41:10+08:00", "text": "processes.nav2: 未检测到进程"},
+    {"t": "2026-12-02T18:41:10+08:00", "text": "processes.rviz2: 未检测到进程（可选组件）"},
+    {"t": "2026-12-02T18:41:10+08:00", "text": "processes.patrol_node: 未检测到进程"}
+  ]
+}

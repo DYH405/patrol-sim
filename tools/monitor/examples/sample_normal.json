@@ -1,0 +1,231 @@
+{
+  "_note": "接口样例：字段与 collector.py 输出一致，数值为示意，不是实测。",
+  "schema": 2,
+  "seq": 128,
+  "generated_at": {
+    "iso": "2026-12-02T18:40:05+08:00",
+    "epoch": 1796208005.412
+  },
+  "mode": "once",
+  "window_s": 5.0,
+  "rtf": 1.0,
+  "ros_available": true,
+  "overall": {
+    "status": "green",
+    "reason": "链路正常；green 22 / yellow 0 / red 0 / gray 2"
+  },
+  "processes": {
+    "gzserver": {
+      "status": "green",
+      "reason": "运行中：pid=4211",
+      "optional": false,
+      "pids": [4211],
+      "rss_mb": 418.6
+    },
+    "nav2": {
+      "status": "green",
+      "reason": "运行中：pid=5121,5124",
+      "optional": false,
+      "pids": [5121, 5124],
+      "rss_mb": 612.3
+    },
+    "rviz2": {
+      "status": "green",
+      "reason": "运行中：pid=6033",
+      "optional": true,
+      "pids": [6033],
+      "rss_mb": 287.4
+    },
+    "patrol_node": {
+      "status": "green",
+      "reason": "运行中：pid=7310",
+      "optional": false,
+      "pids": [7310],
+      "rss_mb": 96.8
+    }
+  },
+  "topics": {
+    "/clock": {
+      "status": "green",
+      "reason": "仿真时钟在走：窗口内 249 帧，实时因子 1.00",
+      "hz": 49.8,
+      "expected_hz": 0.0,
+      "frames": 249,
+      "publishers": 1,
+      "zero_policy": "red"
+    },
+    "/odom": {
+      "status": "green",
+      "reason": "实测 49.60 Hz（期望 50.00×rtf 1.00=50.00 Hz）",
+      "hz": 49.6,
+      "expected_hz": 50.0,
+      "expected_hz_effective": 50.0,
+      "frames": 248,
+      "publishers": 1,
+      "zero_policy": "red"
+    },
+    "/scan": {
+      "status": "green",
+      "reason": "实测 10.00 Hz（期望 10.00×rtf 1.00=10.00 Hz）",
+      "hz": 10.0,
+      "expected_hz": 10.0,
+      "expected_hz_effective": 10.0,
+      "frames": 50,
+      "publishers": 1,
+      "zero_policy": "red"
+    },
+    "/imu": {
+      "status": "green",
+      "reason": "实测 49.80 Hz（期望 50.00×rtf 1.00=50.00 Hz）",
+      "hz": 49.8,
+      "expected_hz": 50.0,
+      "expected_hz_effective": 50.0,
+      "frames": 249,
+      "publishers": 1,
+      "zero_policy": "red"
+    },
+    "/tf": {
+      "status": "green",
+      "reason": "窗口内 498 帧（事件式，只判有无）",
+      "hz": 99.6,
+      "expected_hz": 0.0,
+      "frames": 498,
+      "publishers": 2,
+      "zero_policy": "red"
+    },
+    "/tf_static": {
+      "status": "green",
+      "reason": "窗口内 1 帧（事件式，只判有无）",
+      "hz": 0.2,
+      "expected_hz": 0.0,
+      "frames": 1,
+      "publishers": 1,
+      "zero_policy": "gray"
+    },
+    "/amcl_pose": {
+      "status": "green",
+      "reason": "窗口内 1 帧（事件式，只判有无）",
+      "hz": 0.2,
+      "expected_hz": 0.2,
+      "frames": 1,
+      "publishers": 1,
+      "zero_policy": "yellow"
+    },
+    "/plan": {
+      "status": "gray",
+      "reason": "窗口内 0 帧，但有 1 个发布者：事件式话题，可能未触发",
+      "hz": 0.0,
+      "expected_hz": 0.2,
+      "frames": 0,
+      "publishers": 1,
+      "zero_policy": "gray"
+    }
+  },
+  "tf": {
+    "map->odom": {
+      "status": "green",
+      "reason": "变换可查",
+      "age_s": 0.04,
+      "x": -0.012,
+      "y": 0.003,
+      "yaw": 0.019
+    },
+    "odom->base_footprint": {
+      "status": "green",
+      "reason": "变换可查",
+      "age_s": 0.02,
+      "x": 0.412,
+      "y": -0.087,
+      "yaw": 0.031
+    },
+    "base_link->lidar_link": {
+      "status": "green",
+      "reason": "静态变换（固定安装）",
+      "age_s": null,
+      "x": -0.1,
+      "y": 0.0,
+      "yaw": 0.0
+    },
+    "base_link->imu_link": {
+      "status": "green",
+      "reason": "静态变换（固定安装）",
+      "age_s": null,
+      "x": 0.0,
+      "y": 0.0,
+      "yaw": 0.0
+    },
+    "base_link->camera_link": {
+      "status": "green",
+      "reason": "静态变换（固定安装）",
+      "age_s": null,
+      "x": 0.145,
+      "y": 0.0,
+      "yaw": 0.0
+    }
+  },
+  "nav": {
+    "action_server": {
+      "status": "green",
+      "reason": "action 服务在线（发布者 1）",
+      "publishers": 1
+    },
+    "goal_status": {
+      "status": "gray",
+      "reason": "窗口内未收到 action 状态（无目标或服务未起）",
+      "last_status": null,
+      "last_status_name": null,
+      "age_s": null
+    },
+    "lifecycle": {
+      "controller_server": {
+        "status": "green",
+        "reason": "lifecycle=active(3)",
+        "state": "active",
+        "state_id": 3
+      },
+      "planner_server": {
+        "status": "green",
+        "reason": "lifecycle=active(3)",
+        "state": "active",
+        "state_id": 3
+      },
+      "bt_navigator": {
+        "status": "green",
+        "reason": "lifecycle=active(3)",
+        "state": "active",
+        "state_id": 3
+      },
+      "amcl": {
+        "status": "green",
+        "reason": "lifecycle=active(3)",
+        "state": "active",
+        "state_id": 3
+      }
+    }
+  },
+  "system": {
+    "status": "green",
+    "reason": "CPU 23.4%，内存 41.2%",
+    "cpu_percent": 23.4,
+    "mem_percent": 41.2,
+    "load1": 1.05,
+    "mem_total_mb": 15984.2,
+    "mem_used_mb": 6585.5,
+    "rtf": 1.0
+  },
+  "series": {
+    "window_s": 5.0,
+    "step_s": 1.0,
+    "topics": {
+      "/clock": [50, 50, 49, 50, 50],
+      "/odom": [50, 49, 50, 50, 49],
+      "/scan": [10, 10, 10, 10, 10],
+      "/imu": [50, 50, 50, 50, 49],
+      "/tf": [100, 99, 100, 99, 100],
+      "/tf_static": [1, 0, 0, 0, 0],
+      "/amcl_pose": [0, 0, 1, 0, 0],
+      "/plan": [0, 0, 0, 0, 0]
+    }
+  },
+  "events": []
+}

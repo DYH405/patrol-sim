@@ -1,0 +1,506 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>运行监控</title>
+<style>
+  :root {
+    --bg: #0a0f1a;
+    --card: #111a2b;
+    --line: #1e2b40;
+    --text: #e6edf6;
+    --muted: #8b9bb4;
+    --green: #22c55e;
+    --yellow: #eab308;
+    --red: #ef4444;
+    --gray: #7c8799;
+  }
+  * { box-sizing: border-box; }
+  html, body { max-width: 100%; overflow-x: hidden; }
+  body {
+    margin: 0;
+    padding: 18px clamp(10px, 3vw, 28px) 40px;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.55 "PingFang SC", "Microsoft YaHei", "Noto Sans SC",
+          "Source Han Sans SC", -apple-system, "Segoe UI", sans-serif;
+  }
+  header { max-width: 1400px; margin: 0 auto 14px; }
+  .title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: 0.5px; }
+  .badge {
+    font-size: 12px; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--red); color: #fecaca; background: #3a1414;
+  }
+  .hidden { display: none; }
+  .meta {
+    display: flex; flex-wrap: wrap; gap: 6px 20px;
+    margin-top: 8px; color: var(--muted); font-size: 12px;
+  }
+  .meta span { min-width: 0; word-break: break-all; }
+  .meta b { color: var(--text); font-weight: 600; }
+
+  .banner {
+    max-width: 1400px; margin: 0 auto 14px; padding: 12px 14px;
+    border-radius: 10px; border: 1px solid var(--line); background: var(--card);
+  }
+  .banner.green { border-color: rgba(34,197,94,.45); }
+  .banner.yellow { border-color: rgba(234,179,8,.45); }
+  .banner.red { border-color: rgba(239,68,68,.55); }
+  .banner.gray { border-color: var(--line); }
+  #bannerText { word-break: break-word; }
+
+  main.grid {
+    max-width: 1400px; margin: 0 auto;
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+    gap: 14px;
+  }
+  section {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 12px; padding: 14px 16px; min-width: 0; overflow: hidden;
+  }
+  section h2 {
+    font-size: 13px; font-weight: 600; color: #9db2d4;
+    margin: 0 0 10px; letter-spacing: 0.6px;
+  }
+  .span-2 { grid-column: span 2; }
+  @media (max-width: 760px) { .span-2 { grid-column: span 1; } }
+
+  .dot {
+    display: inline-block; width: 9px; height: 9px; border-radius: 50%;
+    margin-right: 7px; vertical-align: middle; background: var(--gray);
+    flex: 0 0 auto;
+  }
+  .dot.green { background: var(--green); }
+  .dot.yellow { background: var(--yellow); }
+  .dot.red { background: var(--red); }
+  .dot.gray { background: var(--gray); }
+
+  .overall { display: flex; align-items: center; gap: 8px; font-size: 16px; }
+  .overall .status-text { font-weight: 700; }
+  .reason { color: var(--muted); margin-top: 6px; word-break: break-word; }
+
+  ul { list-style: none; margin: 0; padding: 0; }
+  li {
+    display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap;
+    padding: 5px 0; border-bottom: 1px dashed var(--line);
+  }
+  li:last-child { border-bottom: 0; }
+  .name { color: #c8d6ea; min-width: 128px; }
+  .why { color: var(--muted); font-size: 12px; flex: 1 1 200px; word-break: break-word; }
+  .extra { color: #7f8fa6; font-size: 12px; white-space: nowrap; }
+
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; min-width: 560px; }
+  th, td { text-align: left; padding: 5px 6px; font-size: 12px; border-bottom: 1px dashed var(--line); }
+  th { color: #9db2d4; font-weight: 600; white-space: nowrap; }
+  td { color: #c8d6ea; vertical-align: top; }
+  td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.reason-cell { color: var(--muted); }
+  .spark { width: 110px; height: 24px; display: block; }
+  .spark polyline { fill: none; stroke: var(--gray); stroke-width: 1.4; }
+  .spark polyline.green { stroke: var(--green); }
+  .spark polyline.yellow { stroke: var(--yellow); }
+  .spark polyline.red { stroke: var(--red); }
+
+  .group-label { color: #7f8fa6; font-size: 12px; margin: 8px 0 2px; }
+  footer { max-width: 1400px; margin: 16px auto 0; color: #64748b; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="title">
+    <h1>运行监控</h1>
+    <span id="staleBadge" class="badge hidden">数据中断</span>
+  </div>
+  <div class="meta">
+    <span>主机 <b id="host">—</b></span>
+    <span>采样时间 <b id="sampled">—</b></span>
+    <span>数据年龄 <b id="age">—</b></span>
+    <span>seq <b id="seq">—</b></span>
+  </div>
+</header>
+
+<div id="banner" class="banner gray">
+  <span id="bannerDot" class="dot gray"></span>
+  <span id="bannerText">连接中…</span>
+</div>
+
+<main class="grid">
+  <section class="span-2">
+    <h2>总体状态</h2>
+    <div class="overall">
+      <span id="overallDot" class="dot gray"></span>
+      <span id="overallStatus" class="status-text">—</span>
+    </div>
+    <div id="overallReason" class="reason">—</div>
+  </section>
+
+  <section>
+    <h2>进程（按启动顺序）</h2>
+    <ul id="processes"></ul>
+  </section>
+
+  <section class="span-2">
+    <h2>话题频率</h2>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>话题</th><th>状态</th><th>实测 Hz</th><th>期望</th>
+            <th>发布者</th><th>60 s</th><th>说明</th>
+          </tr>
+        </thead>
+        <tbody id="topics"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <h2>TF 链</h2>
+    <ul id="tf"></ul>
+  </section>
+
+  <section>
+    <h2>导航</h2>
+    <ul id="nav"></ul>
+  </section>
+
+  <section>
+    <h2>系统</h2>
+    <ul id="system"></ul>
+  </section>
+
+  <section class="span-2">
+    <h2>事件</h2>
+    <ul id="events"></ul>
+  </section>
+</main>
+
+<footer>
+  数据源 /latest.json · 1 秒轮询 · 缺失字段显示“—” · 页面只读，不写任何数据
+</footer>
+
+<script>
+(function () {
+  'use strict';
+
+  var STATUS_LABEL = {green: '正常', yellow: '可疑', red: '异常', gray: '未知'};
+  var PROCESS_ORDER = ['gzserver', 'nav2', 'rviz2', 'patrol_node'];
+  var TOPIC_ORDER = ['/clock', '/odom', '/scan', '/imu', '/tf', '/tf_static', '/amcl_pose', '/plan'];
+  var LIFECYCLE_ORDER = ['controller_server', 'planner_server', 'bt_navigator', 'amcl'];
+
+  var rows = {
+    processes: new Map(),
+    topics: new Map(),
+    tf: new Map(),
+    nav: new Map(),
+    system: new Map(),
+    events: [],
+    emptyEvent: null
+  };
+
+  (function initEventsEmpty() {
+    var li = document.createElement('li');
+    li.textContent = '无事件';
+    li.className = 'hidden';
+    el('events').appendChild(li);
+    rows.emptyEvent = li;
+  }());
+
+  var lastSeq = null;
+  var seqChangedAt = performance.now();
+  var lastFrame = null;
+
+  function el(id) { return document.getElementById(id); }
+  function setText(node, value) {
+    var text = (value === null || value === undefined || value === '') ? '—' : String(value);
+    if (node.textContent !== text) node.textContent = text;
+  }
+  function parseStatus(item) {
+    return item && STATUS_LABEL[item.status] ? item.status : 'gray';
+  }
+  function reasonOf(item) {
+    return item && item.reason ? item.reason : '—';
+  }
+  function num(value, digits) {
+    return (typeof value === 'number' && isFinite(value)) ? value.toFixed(digits) : '—';
+  }
+  function colorFor(item, stale) {
+    return stale ? 'gray' : parseStatus(item);
+  }
+  function setDot(node, status) {
+    var cls = 'dot ' + status;
+    if (node.className !== cls) node.className = cls;
+  }
+  function setPolyline(node, status) {
+    var value = (status === 'green' || status === 'yellow' || status === 'red') ? status : '';
+    if (node.getAttribute('class') !== value) node.setAttribute('class', value);
+  }
+  function orderedKeys(container, frame) {
+    var present = Object.keys(container || {});
+    var head = frame.filter(function (key) { return present.indexOf(key) >= 0; });
+    var tail = present.filter(function (key) { return frame.indexOf(key) < 0; });
+    return head.concat(tail);
+  }
+
+  /* ---------- 进程 ---------- */
+  function processRow(name) {
+    if (rows.processes.has(name)) return rows.processes.get(name);
+    var li = document.createElement('li');
+    var dot = document.createElement('span');
+    var label = document.createElement('span');
+    label.className = 'name';
+    label.textContent = name;
+    var why = document.createElement('span');
+    why.className = 'why';
+    var extra = document.createElement('span');
+    extra.className = 'extra';
+    li.appendChild(dot); li.appendChild(label);
+    li.appendChild(why); li.appendChild(extra);
+    el('processes').appendChild(li);
+    var ref = {dot: dot, why: why, extra: extra};
+    rows.processes.set(name, ref);
+    return ref;
+  }
+
+  /* ---------- 话题 ---------- */
+  function topicRow(name) {
+    if (rows.topics.has(name)) return rows.topics.get(name);
+    var tr = document.createElement('tr');
+    var nameCell = document.createElement('td');
+    nameCell.textContent = name;
+    var statusCell = document.createElement('td');
+    var dot = document.createElement('span');
+    var statusText = document.createElement('span');
+    statusCell.appendChild(dot); statusCell.appendChild(statusText);
+    var hzCell = document.createElement('td'); hzCell.className = 'num';
+    var expectedCell = document.createElement('td'); expectedCell.className = 'num';
+    var pubsCell = document.createElement('td'); pubsCell.className = 'num';
+    var sparkCell = document.createElement('td');
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('class', 'spark');
+    svg.setAttribute('viewBox', '0 0 120 24');
+    svg.setAttribute('preserveAspectRatio', 'none');
+    var polyline = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    svg.appendChild(polyline);
+    sparkCell.appendChild(svg);
+    var reasonCell = document.createElement('td');
+    reasonCell.className = 'reason-cell';
+    tr.appendChild(nameCell); tr.appendChild(statusCell); tr.appendChild(hzCell);
+    tr.appendChild(expectedCell); tr.appendChild(pubsCell);
+    tr.appendChild(sparkCell); tr.appendChild(reasonCell);
+    el('topics').appendChild(tr);
+    var ref = {
+      dot: dot, statusText: statusText, hz: hzCell, expected: expectedCell,
+      pubs: pubsCell, polyline: polyline, reason: reasonCell
+    };
+    rows.topics.set(name, ref);
+    return ref;
+  }
+
+  function sparkPoints(values) {
+    if (!values || !values.length) return '';
+    var max = 1;
+    values.forEach(function (v) { if (typeof v === 'number' && v > max) max = v; });
+    var n = values.length;
+    var points = [];
+    for (var i = 0; i < n; i += 1) {
+      var value = (typeof values[i] === 'number' && isFinite(values[i])) ? values[i] : 0;
+      var x = n === 1 ? 60 : (i / (n - 1)) * 120;
+      var y = 23 - (value / max) * 21;
+      points.push(x.toFixed(1) + ',' + y.toFixed(1));
+    }
+    return points.join(' ');
+  }
+
+  /* ---------- 通用行 ---------- */
+  function genericRow(mapKey, listId, name, label) {
+    var key = mapKey + ':' + name;
+    if (rows[mapKey].has(key)) return rows[mapKey].get(key);
+    var li = document.createElement('li');
+    var dot = document.createElement('span');
+    var nameNode = document.createElement('span');
+    nameNode.className = 'name';
+    nameNode.textContent = label || name;
+    var why = document.createElement('span');
+    why.className = 'why';
+    var extra = document.createElement('span');
+    extra.className = 'extra';
+    li.appendChild(dot); li.appendChild(nameNode);
+    li.appendChild(why); li.appendChild(extra);
+    el(listId).appendChild(li);
+    var ref = {dot: dot, why: why, extra: extra};
+    rows[mapKey].set(key, ref);
+    return ref;
+  }
+
+  /* ---------- 渲染 ---------- */
+  function render(frame, stale, fetchError, age) {
+    var overall = (frame && frame.overall) || {};
+    var overallStatus = stale || fetchError ? 'gray' : parseStatus(overall);
+
+    setDot(el('overallDot'), overallStatus);
+    setText(el('overallStatus'), fetchError ? '数据获取失败' : STATUS_LABEL[overallStatus]);
+    setText(el('overallReason'), fetchError ? fetchError : reasonOf(overall));
+
+    var banner = el('banner');
+    var bannerClass = 'banner ' + overallStatus;
+    if (banner.className !== bannerClass) banner.className = bannerClass;
+    setDot(el('bannerDot'), overallStatus);
+    var bannerText;
+    if (fetchError) {
+      bannerText = '数据获取失败：' + fetchError + '（保留最后一次真实数据并置灰，不使用演示数据）';
+    } else if (stale) {
+      bannerText = '数据中断 ' + (age === null ? '—' : Math.round(age) + ' 秒') +
+                    '：seq 未增长或数据过旧，整页置灰';
+    } else {
+      bannerText = STATUS_LABEL[overallStatus] + ' · ' + reasonOf(overall);
+    }
+    setText(el('bannerText'), bannerText);
+    el('staleBadge').className = stale ? 'badge' : 'badge hidden';
+
+    if (!frame) return;
+
+    setText(el('host'), frame.host);
+    var sampled = frame.generated_at && frame.generated_at.iso;
+    setText(el('sampled'), sampled ? String(sampled).replace('T', ' ').slice(0, 19) : null);
+    el('sampled').title = sampled || '';
+    setText(el('seq'), frame.seq);
+    setText(el('age'), age === null ? null : Math.round(age) + ' 秒');
+
+    var processes = frame.processes || {};
+    var processKeys = orderedKeys(processes, PROCESS_ORDER);
+    processKeys.forEach(function (name) {
+      var item = processes[name] || {};
+      var ref = processRow(name);
+      setDot(ref.dot, colorFor(item, stale));
+      setText(ref.why, reasonOf(item));
+      var bits = [];
+      if (item.pids && item.pids.length) bits.push('pid ' + item.pids.join(','));
+      else bits.push('pid —');
+      bits.push(item.rss_mb === null || item.rss_mb === undefined ? '内存 —' : '内存 ' + item.rss_mb + ' MB');
+      if (item.optional) bits.push('可选');
+      setText(ref.extra, bits.join(' · '));
+    });
+
+    var topics = frame.topics || {};
+    var series = (frame.series && frame.series.topics) || {};
+    var topicKeys = orderedKeys(topics, TOPIC_ORDER);
+    topicKeys.forEach(function (name) {
+      var item = topics[name] || {};
+      var ref = topicRow(name);
+      var status = colorFor(item, stale);
+      setDot(ref.dot, status);
+      setText(ref.statusText, STATUS_LABEL[status]);
+      setText(ref.hz, num(item.hz, 2));
+      setText(ref.expected, num(item.expected_hz, 2));
+      setText(ref.pubs, item.publishers === null || item.publishers === undefined ? null : item.publishers);
+      setPolyline(ref.polyline, status);
+      ref.polyline.setAttribute('points', sparkPoints(series[name]));
+      setText(ref.reason, reasonOf(item));
+    });
+
+    var tf = frame.tf || {};
+    orderedKeys(tf, Object.keys(tf)).forEach(function (name) {
+      var item = tf[name] || {};
+      var ref = genericRow('tf', 'tf', name);
+      setDot(ref.dot, colorFor(item, stale));
+      setText(ref.why, reasonOf(item));
+      var coords = 'x ' + num(item.x, 3) + ' · y ' + num(item.y, 3) + ' · yaw ' + num(item.yaw, 3);
+      var ageText = item.age_s === null || item.age_s === undefined ? '—' : item.age_s + ' s';
+      setText(ref.extra, 'age ' + ageText + ' · ' + coords);
+    });
+
+    var nav = frame.nav || {};
+    var action = nav.action_server || {};
+    var actionRef = genericRow('nav', 'nav', 'action_server', 'action 服务');
+    setDot(actionRef.dot, colorFor(action, stale));
+    setText(actionRef.why, reasonOf(action));
+    setText(actionRef.extra, action.publishers === null || action.publishers === undefined
+      ? '发布者 —' : '发布者 ' + action.publishers);
+
+    var goal = nav.goal_status || {};
+    var goalRef = genericRow('nav', 'nav', 'goal_status', '最近目标');
+    setDot(goalRef.dot, colorFor(goal, stale));
+    setText(goalRef.why, reasonOf(goal));
+    setText(goalRef.extra, (goal.last_status_name || '—') + ' · age ' +
+      (goal.age_s === null || goal.age_s === undefined ? '—' : goal.age_s + ' s'));
+
+    var lifecycle = nav.lifecycle || {};
+    orderedKeys(lifecycle, LIFECYCLE_ORDER).forEach(function (name) {
+      var item = lifecycle[name] || {};
+      var ref = genericRow('nav', 'nav', 'lifecycle:' + name, 'lifecycle · ' + name);
+      setDot(ref.dot, colorFor(item, stale));
+      setText(ref.why, reasonOf(item));
+      setText(ref.extra, item.state || '—');
+    });
+
+    var system = frame.system || {};
+    var sysRef = genericRow('system', 'system', 'system', 'CPU / 内存');
+    setDot(sysRef.dot, colorFor(system, stale));
+    setText(sysRef.why, reasonOf(system));
+    setText(sysRef.extra,
+      'CPU ' + (system.cpu_percent === null || system.cpu_percent === undefined ? '—' : system.cpu_percent + '%') +
+      ' · 内存 ' + (system.mem_percent === null || system.mem_percent === undefined ? '—' : system.mem_percent + '%') +
+      ' · load1 ' + (system.load1 === null || system.load1 === undefined ? '—' : system.load1));
+
+    var events = frame.events || [];
+    if (rows.emptyEvent) {
+      rows.emptyEvent.className = events.length ? 'hidden' : '';
+    }
+    for (var i = 0; i < Math.max(events.length, rows.events.length); i += 1) {
+      var li;
+      if (i < rows.events.length) {
+        li = rows.events[i];
+      } else {
+        li = document.createElement('li');
+        el('events').appendChild(li);
+        rows.events.push(li);
+      }
+      if (i < events.length) {
+        li.className = '';
+        var text = String(events[i]);
+        if (li.textContent !== text) li.textContent = text;
+      } else {
+        li.className = 'hidden';
+      }
+    }
+  }
+
+  /* ---------- 轮询 ---------- */
+  function tick() {
+    fetch('/latest.json', {cache: 'no-store'})
+      .then(function (response) {
+        if (!response.ok) throw new Error('HTTP ' + response.status);
+        return response.json();
+      })
+      .then(function (frame) {
+        var now = performance.now();
+        if (frame.seq !== lastSeq) {
+          lastSeq = frame.seq;
+          seqChangedAt = now;
+        }
+        lastFrame = frame;
+        var epoch = frame.generated_at && typeof frame.generated_at.epoch === 'number'
+          ? frame.generated_at.epoch : null;
+        var age = epoch === null ? null : Math.max(0, Date.now() / 1000 - epoch);
+        var seqStale = (now - seqChangedAt) >= 3000;
+        var ageStale = age !== null && age > 5;
+        render(frame, seqStale || ageStale, null, age);
+      })
+      .catch(function (error) {
+        var seqStale = (performance.now() - seqChangedAt) >= 3000;
+        render(lastFrame, true, error.message, null);
+      })
+      .finally(function () {
+        setTimeout(tick, 1000);
+      });
+  }
+
+  tick();
+}());
+</script>
+</body>
+</html>

@@ -161,7 +161,9 @@ class PatrolNode(BasicNavigator):
             self.get_logger().error(
                 f'initial_pose 未被 AMCL 确认，等待超时（60 秒，已重发 {attempt} 次）')
             return False
-        return self.wait_nav2_active()
+        # 初始位姿必须先发：AMCL 收到后才会发布 map->odom，global_costmap 激活依赖 base_link->map；
+        # 若在这里等 Nav2 ACTIVE，会形成 patrol 等 Nav2、Nav2 等 map、map 等 patrol 的三方互等。
+        return True
     def get_target_points(self):
         """
         通过参数点获取目标点集合
@@ -311,6 +313,11 @@ def main():
         rclpy.shutdown()
         sys.exit(2)
     patrol.speak_text('初始化位置完成')
+    # 初始位姿已确认，Nav2 才有 map->odom 可激活；等三个生命周期节点 ACTIVE 后再发第一个导航目标
+    if not patrol.wait_nav2_active(): # 60 秒预算，三个节点全部 ACTIVE 才继续
+        patrol.get_logger().error('Nav2 未全部 ACTIVE，退出')
+        rclpy.shutdown()
+        sys.exit(2)
     # 初始化计数
     round_count = 0 # 轮数计数
     total_success = 0 # 全程成功计数

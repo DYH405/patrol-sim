@@ -291,17 +291,31 @@ wait_for_action() { # $1 action名 $2 超时秒
   return 1
 }
 
-wait_for_lifecycle_active() { # $1 节点全名 $2 超时秒
-  local node=$1 timeout=${2:-120} elapsed=0 state
-  while [ $elapsed -lt "$timeout" ]; do
-    state=$(ros2 lifecycle get "$node" 2>/dev/null | awk '{print $1}')
-    if [ "$state" = "active" ]; then
-      log "lifecycle active: $node (${elapsed}s)"
+wait_for_lifecycle_active() { # $1 总超时秒；三个节点同一轮各查一次
+  local timeout=${1:-120} start=$SECONDS elapsed=0 last_log=0
+  local name state active_count status_line=""
+  log "等待 Nav2 lifecycle（最多 ${timeout} 秒）：/bt_navigator /planner_server /controller_server"
+  while [ $((SECONDS - start)) -lt "$timeout" ]; do
+    elapsed=$((SECONDS - start))
+    active_count=0
+    status_line=""
+    for name in /bt_navigator /planner_server /controller_server; do
+      state=$(timeout 5 ros2 lifecycle get "$name" 2>/dev/null | awk '{print $1}')
+      [ -n "$state" ] || state="<无响应>"
+      status_line="$status_line $name=$state"
+      [ "$state" = "active" ] && active_count=$((active_count + 1))
+    done
+    if [ "$active_count" -eq 3 ]; then
+      log "lifecycle active: /bt_navigator /planner_server /controller_server (${elapsed}s)"
       return 0
     fi
+    if [ $((elapsed - last_log)) -ge 5 ]; then
+      log "lifecycle 等待中（已等 ${elapsed}s）:$status_line"
+      last_log=$elapsed
+    fi
     sleep 1
-    elapsed=$((elapsed + 1))
   done
+  log "lifecycle 超时（${timeout}s）:${status_line}"
   return 1
 }
 
@@ -413,10 +427,9 @@ fi
 for topic in $READY_TOPICS; do
   wait_for_topic "$topic" "$READY_TIMEOUT" || fail S3 "topic_missing:$topic" 4
 done
-# lifecycle ACTIVE 才是 Nav2 真正可用：action server 在 configure 阶段就已注册，仅查 action 会抢跑
-for node in /bt_navigator /planner_server /controller_server; do
-  wait_for_lifecycle_active "$node" "$ACTION_TIMEOUT" || fail S3 "lifecycle_inactive:$node" 4
-done
+# 这里只查 action server 存在，不能等 lifecycle：patrol 必须先发初始位姿，AMCL 才有 map->odom，
+# Nav2 costmap 才能激活；在 S3 等 ACTIVE 会重演三方互等死锁。真正的 ACTIVE 等待在 patrol 内部。
+wait_for_action navigate_to_pose "$ACTION_TIMEOUT" || fail S3 "action_missing:navigate_to_pose" 4
 
 ##----------S4 起末点采集----------
 # S4 先起末点采集（缓存/amcl_pose），再跑一轮巡逻
