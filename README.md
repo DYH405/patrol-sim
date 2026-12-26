@@ -128,7 +128,7 @@ flowchart LR
   AMCL -->|"map→odom TF"| BT
   GZ -.->|"/odom"| BT
 
-  P -->|"/capture_image"| IMG["patrol_vision"]
+  P -->|"/capture_image"| IMG["patrol_image"]
   P -->|"/speech_text"| SPK["patrol_speech"]
 
   GZ -.->|"/model_states"| TR["capture_truth_pose<br/>真值对照"]
