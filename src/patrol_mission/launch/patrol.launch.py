@@ -10,10 +10,10 @@ def _launch_nodes(context): # 运行时组装节点，便于按是否显式传�
     default_param_path = patrol_mission_path + '/config/patrol_config.yaml'
     default_csv_log_path = os.environ.get(
         'PATROL_CSV_LOG', '~/ros2_ws/experiment_logs/patrol_runs.csv')
-    # img_save_path 的唯一默认值放在 config/paths.env 的 PATROL_IMG_DIR，launch 只透传环境变量、
-    # 不再自带第二份硬编码 fallback。为什么去掉 '/home/robot/...'：若保留，用户改 paths.env 后
-    # 未 source 时，launch 会用这里的旧路径兜底，出现“改了 config 却不生效”且难排查。
-    # 改成空字符串后，未配置时 image_capture_node 会显式报错，而不是静默写到 launch 写死的目录。
+    # img_save_path 的唯一默认值取自环境变量 PATROL_IMG_DIR，launch 只透传、
+    # 不再自带第二份硬编码 fallback。为什么去掉 '/home/robot/...'：若保留，用户不设该变量
+    # 时 launch 会用这里的旧路径兜底，出现“改了环境变量却不生效”且难排查。
+    # 改成空字符串后，未设置时 image_capture_node 会显式报错，而不是静默写到 launch 写死的目录。
     default_img_save_path = os.environ.get('PATROL_IMG_DIR', '')
 
     # 仅当显式传入 max_rounds 时才覆盖 yaml，留空则沿用 patrol_config.yaml 中的值，

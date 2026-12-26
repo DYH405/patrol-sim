@@ -6,18 +6,13 @@
 | 主线           | `patrol_mission`         | 巡逻节点：航点列表逐点 `goToPose`、拍照、语音、CSV 记录                    | `ros2 launch patrol_mission patrol.launch.py` |
 | 主线           | `patrol_interfaces`    | 拍照/语音两个自定义 srv                            | `srv/*.srv`                                         |
 | 主线           | `patrol_speech`             | 语音播报节点                                    | `speech_node`                                       |
-| 主线           | `patrol_vision`             | 图像抓取/拍照节点                                 | `image_capture_node`                                |
-| 旁路           | `motion_control_system`    | pluginlib 运动控制插件示例（原地旋转），基类为自定义 `MotionController`，非 `nav2_core::Controller` | `spin_motion_controller.cpp`                        |
+| 主线           | `patrol_image`              | 图像抓取/拍照节点                                 | `image_capture_node`                                |
 | 旁路           | `patrol_odom_tf`           | 把 `/odom` 转成 TF 的旁路节点                     | `odom_to_tf`                                        |
-| 旁路           | `ros2_node_monitor`        | 节点生命周期监控 GUI                              | `node_monitor`                                      |
-| 练习           | `graduation_ws`            | 仅有学习笔记（day1~day9、语音链路），无 package.xml      | `notes/`                                            |
 | 学习备份（**待定**） | `pkg01_backup_20260808_py` | Python 基础示例备份（话题/TF/导航）                   | —                                                   |
 | 学习备份（**待定**） | `pkg02_backup_20260811`    | C++ 基础示例备份（节点/服务/Action）                  | —                                                   |
 | 第三方          | `rplidar_ros`              | Slamtec 雷达驱动，BSD                          | `launch/`                                           |
 | 第三方          | `wpr_simulation2`          | 6-robot 仿真包，GPLv3                         | `launch/`                                           |
 
-非包目录：`bag_analyzer`（脚本/数据），不参与构建。
-
-主线 5 个：`patrol_simulation` / `patrol_mission` / `patrol_interfaces` / `patrol_speech` / `patrol_vision`。
+主线 5 个：`patrol_simulation` / `patrol_mission` / `patrol_interfaces` / `patrol_speech` / `patrol_image`。
 
 `pkg01_backup_20260808_py`、`pkg02_backup_20260811` 是学习备份，位置待定，不要当主线读。

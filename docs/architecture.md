@@ -11,9 +11,9 @@ README 只留一张流程图和一句指引，凡这里写到的参数，行号�
 | `patrol_mission` | 巡逻节点：航点循环、拍照、语音、CSV 记录 | `ros2 launch patrol_mission patrol.launch.py` |
 | `patrol_interfaces` | 拍照/语音两个自定义 srv（`CaptureImage`、`SpeechText`） | `srv/*.srv` |
 | `patrol_speech` | 语音播报节点，`espeakng` 合成，服务名 `speech_text` | `speech_node` |
-| `patrol_vision` | 订阅 `/camera/image_raw`，服务 `capture_image` 落盘 | `image_capture_node` |
+| `patrol_image` | 订阅 `/camera/image_raw`，服务 `capture_image` 落盘 | `image_capture_node` |
 
-旁路与其余包（`patrol_odom_tf`、`motion_control_system`、`ros2_node_monitor`、`graduation_ws`、
+旁路与其余包（`patrol_odom_tf`、
 `pkg01_backup_20260808_py`、`pkg02_backup_20260811`、第三方 `rplidar_ros`/`wpr_simulation2`）见 [../src/README.md](../src/README.md)。
 
 ## 定位与导航链路

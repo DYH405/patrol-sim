@@ -13,10 +13,10 @@ class ImageCaptureNode(Node):
         super().__init__('image_capture_node')
 
         # 图像处理相关
-        # img_save_path 默认空字符串表示“未配置”，真实路径由 launch 从 config/paths.env
-        # 的 PATROL_IMG_DIR 注入，脚本不再兜底任何硬编码路径。为什么不留 '~/...' 兜底：
-        # 兜底会让脚本在未注入时静默写进另一处目录，与 config 脱节且难发现。
-        # 为空时 record_img 直接报错返回，把“未配置”暴露成显式失败。
+        # img_save_path 默认空字符串表示“未配置”，真实路径由 launch 从环境变量 PATROL_IMG_DIR
+        # 透传，脚本不再兜底任何硬编码路径。为什么不留 '~/...' 兜底：
+        # 兜底会让脚本在未注入时静默写进另一处目录，与环境变量脱节且难发现。
+        # 为空时 record_img 只记录错误、不落盘，把“未配置”暴露成显式失败。
         self.declare_parameter('img_save_path','')
         self.img_save_path = self.get_parameter('img_save_path').value
         self.cv_bridge_ = CvBridge() # 图片格式转换器

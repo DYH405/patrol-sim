@@ -32,7 +32,7 @@
 #   patrol.log           巡航节点终端输出
 #   summary.txt          末点误差汇总
 #   run.log              本脚本执行流水
-# 刻意与批量的 patrol_runs.csv / baseline_summary.csv 完全隔离，不污染既有数据
+# 刻意与批量的 patrol_runs.csv 隔离，不污染既有数据
 # =============================================================================
 set -u
 
