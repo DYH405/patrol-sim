@@ -21,6 +21,7 @@ PATROL_TIMEOUT=${PATROL_TIMEOUT:-900}
 READY_TOPICS=${READY_TOPICS:-"/scan /odom /cmd_vel"}
 ROUNDS=${ROUNDS:-1} # 巡逻轮数，透传给 launch 的 max_rounds，决定日志终句何时出现
 IMG_DIR=$WS/patrol_images # 图片落盘目录，与 launch 中 image_capture_node 的 img_save_path 一致
+export PATROL_IMG_DIR=$IMG_DIR # 透传给 patrol.launch.py，不设的话 image_capture_node 只报错不落盘
 
 ##----------PID组----------
 GAZEBO_PID=
@@ -92,10 +93,10 @@ signal_pid() { # $1 PID $2 TERM|KILL
   fi
 }
 
-wait_topics_gone() { # $1 首轮超时秒(默认 10) $2 二次确认秒(默认 8，0=不做二次确认)
+wait_topics_gone() { # $1 首轮超时秒(默认 5) $2 二次确认秒(默认 8，0=不做二次确认)
   # 必须分行赋值：local 同一行多个赋值时，后面 $((...)) 展开发生在前面变量生效之前，
   # 配合 set -u 会报「timeout: 未绑定的变量」
-  local timeout=${1:-10}
+  local timeout=${1:-5}
   local confirm=${2:-8}
   local deadline
   deadline=$((SECONDS + timeout))
@@ -253,7 +254,7 @@ teardown() {
   # 这里刻意保留二次确认（默认 8 s）：只有「停 daemon 重建图后仍报发布者」才打转 KILL 日志，
   #   否则这句话会把「缓存还没剔除」误写成「TERM 没生效」，掩盖真实原因。
   # 代价：TERM 真没生效时多花约 10 s（2 s 停 daemon + 8 s 确认窗），只在慢路径上出现。
-  wait_topics_gone || log "teardown: TERM 后 10s + daemon 重建确认仍报发布者，转 KILL"
+  wait_topics_gone || log "teardown: TERM 后 5s + daemon 重建确认仍报发布者，转 KILL"
   for pid in "$RVIZ_PID" "$PATROL_PID" "$NAV2_PID" "$GAZEBO_PID" "$CAPTURE_PID"; do
     signal_pid "$pid" KILL
   done

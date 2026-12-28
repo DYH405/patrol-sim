@@ -995,3 +995,35 @@ rm -rf /dev/shm/gz* /dev/shm/rmw*    # 紧接着把共享内存删了
 **验证**：修后 B′ 组连跑三轮全部成功（`170633` / `172311` / `172750`），10/10 航点、图片 10/10。
 
 **遗留**：修后收摊会出现 `TERM 后 20s + daemon 重建确认仍报发布者，转 KILL`，即慢路径被触发，每轮多约 20 s。`cleanup verify` 仍为 clean，数据不受影响，但收摊变慢的原因未单独取证——登记为待查项，不在本轮解决。
+
+---
+
+## 2026-12-28 local_costmap 下的 static_layer 是死配置（未加载，已删除）
+
+**改动目的**：`local_costmap` 的 `plugins` 只加载 `["voxel_layer", "inflation_layer"]`，`static_layer` 从未被加载，但参数里仍留着 `static_layer` 块，永远不生效。留着会让人误以为局部代价地图吃了静态地图，按死配置清掉。
+
+**涉及文件**：`src/patrol_simulation/config/nav2_params_hybrid.yaml`（只改这一个文件）
+
+**现象**：`local_costmap.local_costmap.ros__parameters` 下存在 `static_layer:` 三行，而同级的 `plugins` 里没有它，参数与插件列表对不上。
+
+**根因**：早期从 `nav2_params.yaml` 抄参数时，把 global 段用的 `static_layer` 块一并带进了 local 段；之后 local 的 `plugins` 定为 `voxel_layer` + `inflation_layer`（滚动窗口走体素层），这段参数没人清理，成了残留。
+
+**修改前**（`local_costmap` 段，原 L393-395）：
+
+```yaml
+      static_layer:
+        plugin: "nav2_costmap_2d::StaticLayer"
+        map_subscribe_transient_local: True
+```
+
+**修改后**：整块删除，`voxel_layer.scan` 之后直接接 `always_send_full_costmap: True`。
+
+**修复项**：只删 local 段的死配置；local 的 `plugins` 列表不动；`global_costmap` 下的同名 `static_layer` 块一字不动。
+
+**验证**：
+- 用 `python -c` 调 `yaml.safe_load` 读整份文件，解析通过，15 个顶层 key；
+- `local_costmap` 的 `plugins` 仍为 `["voxel_layer", "inflation_layer"]`，`static_layer` 已不存在；
+- `global_costmap` 的 `plugins` 仍为 `["static_layer", "obstacle_layer", "inflation_layer"]`，其 `static_layer` 原样保留（`plugin: "nav2_costmap_2d::StaticLayer"` / `map_subscribe_transient_local: True`）；
+- `git diff --stat` 为 `3 deletions(-)`，无其他行变动；文件换行符仍全为 LF（未整体改动）。
+
+**备注**：`config/nav2_params.yaml` 是未被引用的备用参数副本（`scripts/` 与 `src/patrol_simulation/scripts/` 下的脚本、launch 全部指向 `nav2_params_hybrid.yaml`），其中同样的 `static_layer` 块本次**刻意不动**，避免一次改动牵扯两个文件。
