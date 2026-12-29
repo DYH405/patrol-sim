@@ -97,10 +97,10 @@
             实测静置总 stdev 1.0866e-3 rad/s，方差 1.1807e-6，对本块配置的 3.733e-7
             是 3.16 倍。故 imu_covariance_fix 仍需要，但职责从「补缺失的协方差」
             改为「用实测方差覆盖被低估的协方差」。
-          生效条件：本文件属 patrol_simulation，install 下是构建副本而非符号链接
-            （依据 ekf_test.launch.py 的既有注记），改完必须
-            colcon build 加上只构建 patrol_simulation 包的选项，然后重启 Gazebo 才生效；
-            本段仅注释，不改运行行为。
+          生效条件：本文件属 patrol_simulation，launch 经 get_package_share_directory 读
+            install/share 下的副本；本工作区按 --symlink-install 构建（见 HANDOFF.md 的记录），
+            该副本是指向 src 的符号链接，故改完重启 Gazebo 即生效；若改用普通 colcon build，
+            install 里是拷贝，必须只构建本包再重启。本段仅注释，不改运行行为。
       -->
       <!--
         [2026-11-28 H 组 · T1] IMU 噪声。原「前提」段如下，已被 2026-11-29 实测推翻，

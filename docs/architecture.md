@@ -62,17 +62,17 @@ EKF 场景下 launch 会传 `publish_odom_tf:=false`，把这条 TF 的发布权
 Gazebo `/gazebo/model_states` → `scripts/capture_truth_pose.py` → `experiment_logs/truth_last_pose.csv`。
 真值不参与导航，只用于事后算误差；`/amcl_pose` 是被评价对象。
 
-## IMU 与 EKF 现状
+## IMU 与 EKF 现状（2026-12-28 更新）
 
 `/imu` 由 Gazebo 插件发布（`urdf/parts/sensors/imu.urdf.xacro` 内 `libgazebo_ros_imu_sensor.so`），
 但**主链路中没有任何节点订阅它**：
 
 1. AMCL 段内没有 `imu_topic`（L1–L213 全段确认），Nav2 的 `nav2_amcl` 也不提供 IMU 输入口；
 2. EKF 只在 `launch/ekf_test.launch.py` 里起，主启动走 `launch/gazebo_test.launch.py`，不含 EKF；
-3. 该话题的实际消费者只有 `scripts/record_30s.sh`（录进 bag）。
+3. 该话题在基线路径下的消费者只有 `src/patrol_simulation/scripts/record_30s.sh`（录进 bag），EKF 路径下另由 `imu_covariance_fix` 消费并转发为 `/imu/fixed`。
 
-因此 README 里的任何指标都不含 IMU 融合效果。要让 `/imu` 进定位链，需接上 EKF 并重测全部指标，
-届时 README 流程图里那根虚线要改道：`/odom` 先经过 EKF，再由 EKF 发布 `odom → base_footprint`。
+因此 README 实测表里 A 组（基线）的指标不含 IMU 融合效果，B/B′ 组（EKF 路径）含。`/imu` 进定位链这一路线已经落地：
+`ekf_test.launch.py` 里 `/odom` 与 `/imu/fixed` 进 EKF，由 EKF 发布 `odom → base_footprint`（基线路径该 TF 由 Gazebo 差速插件发，融合脚本传 `publish_odom_tf:=false`，避免两个发布者同时发）。
 
 ## 启动职责：`gazebo.sh` 与 `run_one_experiment.sh` 互斥
 

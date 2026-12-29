@@ -1027,3 +1027,94 @@ rm -rf /dev/shm/gz* /dev/shm/rmw*    # 紧接着把共享内存删了
 - `git diff --stat` 为 `3 deletions(-)`，无其他行变动；文件换行符仍全为 LF（未整体改动）。
 
 **备注**：`config/nav2_params.yaml` 是未被引用的备用参数副本（`scripts/` 与 `src/patrol_simulation/scripts/` 下的脚本、launch 全部指向 `nav2_params_hybrid.yaml`），其中同样的 `static_layer` 块本次**刻意不动**，避免一次改动牵扯两个文件。
+
+---
+
+## 2026-12-28 已知问题（暂不修）：同一分钟、同一航点的照片同名覆盖
+
+**性质**：代码审查（同日全仓扫描）查出，本轮判定**暂不修**，仅登记，代码一行未动。
+
+**现象**：`patrol_image` 落盘的文件名是 `img_<分组名>_<x>_<y>_<z>.png`。分组名在节点构造时取一次「当前分钟」，文件名里既没有轮次、也没有自增序号。同一分钟内、同一航点、同一位姿再拍一次，会直接覆盖上一次的文件（不报错、日志仍打「图片保存成功」）。
+
+**根因**（`src/patrol_image/patrol_image/image_capture_node.py`）：
+
+| 位置 | 代码 | 说明 |
+|:---|:---|:---|
+| L31 | `self.group_name_ = datetime.now().strftime('%Y%m%d_%H%M')` | 分组名在 `__init__` 里定死，整个节点生命周期只有这一个值 |
+| L74-L76 | `f'{save_dir}img_{self.group_name_}_{pose.translation.x:3.2f}_...png'` | 文件名 = 分组名 + 位姿（两位小数），无轮次/序号 |
+
+`patrol.launch.py` 只起一个 image 节点，而 `patrol_node` 是在**同一进程内**循环 `max_rounds` 轮，故多轮复用同一个分组名与同一批航点坐标。
+
+**触发条件**：`ROUNDS>1`（即 `max_rounds>1`），且多轮都访问同一航点。当前只跑单轮——`run_one_experiment.sh` 的 `ROUNDS` 默认 1、`patrol_config.yaml` 的 `max_rounds: 1`——所以**当前不触发**。
+
+**触发后的具体表现**（3 轮 × 10 航点为例）：
+
+1. 实际写入 30 次，磁盘上只剩 **10 个文件**（20 次被覆盖）；
+2. `scripts/run_one_experiment.sh` S5 的图片核验取跑前/跑后快照差集，`new_imgs` = 10，而 CSV 最后一行的 `succeeded` = 30；
+3. 二者不等 → `fail S5 "image_count_mismatch:new=10 succ=30"`，**退出码 6**，整轮被记为失败——尽管导航本身 10/10 全对，问题只在图片计数。
+
+**状态**：**未修（当前不跑多轮次）**。修法备选：文件名加轮次或自增序号，或每轮重建 `group_name_`；改动只在 image 节点一侧，不影响已跑出的单轮数据与基线对照。
+
+## 2026-12-28 已知问题（暂不修）：副本工作区会按进程名误杀另一套工作区
+
+**性质**：同上一条，代码审查查出，本轮判定**暂不修**，仅登记，代码一行未动。
+
+**现象**：把仓库复制到别处（如桌面副本）后跑实验脚本，脚本仍以 `/home/robot/ros2_ws` 为工作区；清理残留时还会把**另一套正在运行的工作区**的 Nav2 与巡逻节点一起杀掉。事后 `cleanup verify` 仍打印 clean，`fail.log` 里没有任何异常，从日志看不出误杀过谁。
+
+**根因**（两处，都在 `scripts/run_one_experiment.sh`）：
+
+| 位置 | 代码/行为 | 问题 |
+|:---|:---|:---|
+| L6 | `WS=/home/robot/ros2_ws` | 工作区路径写死。副本里执行时，CSV/地图/参数仍指向原工作区，与「我在副本里改代码」的预期相反 |
+| L189-193 | `pgrep -f` 交替匹配 `robocup_home\.world`、`nav2_bringup`、`patrol_mission`、`image_capture_node`、`patrol_node`、`capture_truth_pose` 六个模式 | 匹配的是**通用进程名**，不含任何工作区路径；而同处注释写的是「只认命令行含本工作区指纹的进程，避免误杀别的工作区实例」。`nav2_bringup`、`patrol_node` 这类名字任何一套工作区都会命中，按进程名区分不了归属 |
+
+**触发条件**（两条同时满足）：
+
+1. 执行 `--clean-only` 或 `RECOVER=1`（即进入残留清理分支 L353-366）；
+2. 机器上另一套工作区（例如原 `~/ros2_ws`）正在运行。
+
+**触发后的表现**：
+
+1. `residual_pids` 把另一套的 Nav2、patrol、`capture_truth_pose` 一并列入残留；
+2. `recover_stale`（L216-235）调用 `pkill_pgid`（L204-214），按**真实 pgid 整组**先 `TERM` 再 `KILL`，连同该进程组的子进程一起终止；
+3. 另一套工作区的仿真当场中断；而本脚本侧 `teardown_verify`（L161-187）只复检本次脚本自己记录的 PID（L164 的判断条件），被误杀的别人进程不在复检范围内，于是日志照常打印 `cleanup verify: clean`，对外表现为「正常收摊」。
+
+**状态**：**未修（当前只跑单轮、单套工作区）**。修法备选：`WS` 由 `BASH_SOURCE` 推导；残留匹配串补上 `$WS` 前缀，或在 `pgrep` 结果上二次过滤命令行是否含 `$WS`；两处应一起改，只改路径仍会误杀。
+
+## 2026-12-28 已知问题（暂不修）：语音链路的 10 处已知弱点
+
+**性质**：代码审查查出，逐条核实后判定**均不阻断当前基础流程**（语音播报 + 拍照 + 导航巡检，走 `run_one_experiment.sh` 那条路），本轮**暂不修**，仅登记。
+
+**逐条现象与位置**：
+
+| 编号 | 现象 | 位置 |
+|:---|:---|:---|
+| A1 | 服务端单线程 `rclpy.spin`，回调里 `say()` 后同步 `wait()`，播报期间收不到新请求，多句请求只能排队串行 | speech_node.py L17-18、L26 |
+| A2 | 回调无 try/except，且不考虑播报结果直接 `response.result = True`；`espeakng` 一旦抛异常（如音频设备缺失），回调中断、响应不回、`spin` 退出 | speech_node.py L15-20 |
+| A3 | 客户端 `call_async` 后只挂 `add_done_callback`，无超时、无取消路径；服务端不回则 future 永久 pending，只留一条 warn | patrol_node.py L258、L262-271 |
+| A4 | `voice = 'zh'` 写死，节点不声明任何参数（无 `declare_parameter`），音色/语速不可配 | speech_node.py L13、L8-13 |
+| A5 | 无语音识别、无唤醒词、无音频话题：全文件只有一个服务，无 publisher/subscription | speech_node.py L10-11（全文 28 行） |
+| A6 | 服务响应只有 `bool result`，无法区分「未就绪」「合成失败」「播到一半中断」 | SpeechText.srv L1-3 |
+| A7 | `python3-espeakng` 依赖键不可靠：`espeakng` 是 Python 包、不在 ROS 依赖体系内，键名与实际安装方式未经校验 | patrol_speech/package.xml L12；README.md L167 自述「需自行确认」 |
+| A8 | `main()` 无 try/finally，Ctrl+C 时 `destroy_node`/`shutdown` 被跳过（当前靠进程退出兜底） | speech_node.py L23-28 |
+| A9 | 实验脚本就绪检查与监控都不覆盖 `speech_text` 服务，服务未起也能进 S4 | run_one_experiment.sh L21（`READY_TOPICS` 只有 `/scan /odom /cmd_vel`）、L429；tools/monitor 无 speech 相关采集 |
+| B10 | `patrol_speech`、`patrol_mission` 的 `test_depend` 悬空：两包均无 `test/` 目录，`setup.py` 的 `exclude=['test']` 也指向不存在的目录，`colcon test` 无测试可跑却仍拉 lint 依赖 | patrol_speech/package.xml L14-17；patrol_mission/package.xml L18-21；两包 setup.py L8 |
+
+**为什么判「暂不影响当前基础流程」**：导航巡检与拍照不依赖本链路——`patrol_node` 的播报是 fire-and-forget（A3），服务端串行阻塞（A1）只影响播报节奏，不会反过来堵导航；`patrol_node` 侧另有 5×1 s 的服务就绪重试，服务起晚最多丢首句播报（A9）；A2 的崩溃路径需 `espeakng` 真的抛异常才触发，当前音频环境可用故未发生。
+
+**状态**：**未修（暂不影响基础流程）**。若日后要修，优先级建议 A2 > A9 > A3：A2 是唯一可能让语音**静默失效**的路径（异常→spin 退出→launch 不重启→后续全程无播报，日志里只有一条 traceback）。
+
+## 2026-12-28 已知问题（暂不修）：patrol_image 的 4 处局部缺陷
+
+**性质**：代码审查查出，原为 4 条独立发现，合并登记；均局限在图片落盘环节，不改变图片数量、不改变 CSV 统计口径、不影响导航。编号沿用审查报告的原编号（第 2 条「图片与位姿不同时刻」已在上文单独登记，此处不重复；第 6、7 条不纳入本文）。
+
+| 编号 | 现象 | 位置 |
+|:---|:---|:---|
+| 1（截断） | 文件名第三段坐标恒为 `0.00`：2D 导航下 `base_footprint` 的 z 恒等于 0，`{pose.translation.z:3.2f}` 永远打印 0.00，占一个字段却无信息量 | image_capture_node.py L74-76 |
+| 3 | `record_img` 逻辑中间夹着一个悬空的字符串字面量 `"""功能：保存图片"""`：它位于旧图清理之后、保存逻辑之前，不绑定任何函数（真正的 docstring 在 L39-41），读起来像一段被遗忘的旧文档 | image_capture_node.py L59-61 |
+| 4 | 旧图清理对 `os.scandir` 的条目直接调 `e.stat()` 与 `os.remove()`，无 try/except：扫描到删除之间文件若被外部删掉或占用，会抛 `FileNotFoundError`/`PermissionError`，把整个 `capture_image` 请求打断 | image_capture_node.py L56、L58 |
+| 5 | `tf_transformations` 在 package.xml 里声明为 `<depend>`，但本包代码从未 import（只用 `tf2_ros`），rosdep 会白解析一个不用的依赖 | patrol_image/package.xml L14（对照 image_capture_node.py L1-9 的 import 清单） |
+
+**为什么判「暂不影响当前基础流程」**：第 1 条只影响文件名可读性——文件名的唯一性由「分组名 + x/y 两位小数」承担，z 段恒 0 不引入碰撞（多轮覆盖是另一个问题，另有条目）；第 3 条是恒真表达式，解释器求值后即丢弃，运行时无行为；第 4 条需「扫描之后、删除之前文件被外部改动」才触发，当前只有单进程在写，跑完才做统计，无并发写者，即便触发也只是该次拍照返回失败、CSV 记一次 `failed`，导航照常继续；第 5 条只影响依赖解析，不影响运行。
+
+**状态**：**未修（暂不影响基础流程）**。
