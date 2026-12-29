@@ -20,7 +20,7 @@
 yaw 误差 = |wrap(amcl_yaw - gt_yaw)|，单位度
   先归一化到 ±180° 再取绝对值：否则 ±π 附近的跳变会被记成 ~360° 的假值。
 均值 = 算术平均；RMS = 均方根（对大误差更敏感，用于看尾部）；最大 = 极值。
-末端指标另取 truth.log 一行：真值到目标点 (0,0)/yaw=1.5716 rad 的距离，
+末端指标另取 truth.log 一行：真值到目标点 (0,0)/yaw=1.571 rad 的距离，
 以及末端时刻 AMCL 与真值之差——这两项回答的是「停得准不准」，
 与全程统计回答的「一路准不准」是两个问题，不能混写。
 
@@ -43,7 +43,7 @@ import os
 import sys
 
 # 目标点与目标航向：与 patrol_config.yaml 的终点一致
-GOAL_X, GOAL_Y, GOAL_YAW = 0.0, 0.0, 1.5716
+GOAL_X, GOAL_Y, GOAL_YAW = 0.0, 0.0, 1.571
 
 
 def wrap(angle):

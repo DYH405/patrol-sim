@@ -8,7 +8,9 @@
 
 每轮运行结束后都会留下记录：
 
-- 末点误差、耗时、RTF、图片数、退出码：逐轮写入 `experiment_logs/patrol_runs.csv`
+- 航点数、成功数、仿真耗时：逐轮写入 `experiment_logs/patrol_runs.csv`
+- 图片数、RTF、退出码：不落 CSV，只在当轮日志与脚本输出里
+- 末点误差、航向误差、最大偏差：不在 `patrol_runs.csv`；`baseline_summary.csv` 有现成值，但只到 2026-11-07；原始位姿见 `truth_last_pose.csv`
 - 当轮轨迹：`experiment_logs/run_one_<时间戳>/pose_trace.csv`
 - 单变量对照的结论与数字：`docs/experiments/`
 
@@ -18,7 +20,10 @@
 
 1. 按 `patrol_config.yaml` 的 `target_point` 逐点导航，一轮跑完全部航点；到达后调用拍照服务并落盘。
 2. 单点失败重试 2 次（`nav_retry_count`），仍失败按 `nav_fail_action: skip` 跳过该点，不阻塞整轮。
-3. 每轮落一组可复核的数字：航点数、图片数、末点定位误差、航向误差、仿真耗时、墙钟耗时、RTF、退出码。
+3. 每轮落一组可复核的数字：
+   - 航点数、仿真耗时：`patrol_runs.csv`
+   - 图片数、RTF、退出码：当轮日志与脚本输出
+   - 末点定位误差、航向误差：不在 `patrol_runs.csv`，需用 `truth_last_pose.csv` 复算，现成值只到 2026-11-07
 
 ## 真值来源
 
@@ -106,7 +111,7 @@ ros2_ws/
 │   ├── 巡检任务 patrol_mission/
 │   ├── 到点拍照 patrol_image/
 │   ├── 服务接口 patrol_interfaces/
-│   ├── 里程计与姿态观测 patrol_odom_tf/
+│   ├── IMU 协方差与零偏修正 patrol_odom_tf/
 │   ├── 仿真与参数 patrol_simulation/
 │   └── 语音播报 patrol_speech/
 ├── 实验脚本 scripts/

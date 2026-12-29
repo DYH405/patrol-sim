@@ -15,7 +15,8 @@ setup(
     zip_safe=True,
     maintainer='robot',
     maintainer_email='robot@todo.todo',
-    description='TODO: Package description',
+    description='Bypass node: imu_covariance_fix republishes /imu as /imu/fixed '
+                'with measured covariance and the calibrated zero bias removed',
     license='TODO: License declaration',
     extras_require={
         'test': [

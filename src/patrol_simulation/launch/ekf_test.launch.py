@@ -30,7 +30,9 @@ def generate_launch_description():
 
     # 与 gazebo_test 的唯一差异：末尾追加 publish_odom_tf:=false。
     # 'xacro ' 后面那个空格不能删，拼接后才是一条合法命令。
-    # 注意这里读的是 install/ 下的 model.xacro 副本，改完 src 必须重新 build 才生效。
+    # 注意这里经 get_package_share_directory 读的是 install/share 下的 model.xacro；
+    # 本工作区按 --symlink-install 构建（见 HANDOFF.md 的记录），该副本是指向 src 的符号链接，
+    # 故改完 src 重启 Gazebo 即生效；若改用普通 colcon build，install 里是拷贝，必须重新构建才生效。
     robot_description_content = ParameterValue(
         Command(['xacro ', model_path, ' publish_odom_tf:=false']),
         value_type=str

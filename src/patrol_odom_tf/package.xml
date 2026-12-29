@@ -3,7 +3,7 @@
 <package format="3">
   <name>patrol_odom_tf</name>
   <version>0.0.0</version>
-  <description>旁路节点：订阅 /odom 并发布对应 TF</description>
+  <description>旁路节点：imu_covariance_fix 按实测覆盖 /imu 的协方差、标定并扣除静置零偏后转发 /imu/fixed，供 robot_localization 的 imu0 使用（同包的 odom_to_tf 未被任何 launch 引用，属休眠节点）</description>
   <maintainer email="robot@todo.todo">robot</maintainer>
   <license>Apache-2.0</license>
 

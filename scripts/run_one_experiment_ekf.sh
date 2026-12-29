@@ -1,14 +1,18 @@
 #!/bin/bash
 # 单次端到端实验（B 组 EKF 变体）：重启Gazebo -> 等就绪 -> 跑一轮巡逻 -> 落CSV -> 采真值末点 -> 关仿真
 #
-# 本文件是 run_one_experiment.sh 的同构副本。与基线脚本的差异按性质分两类，
-# 合计八处，逐条列明——之所以要精确到这个粒度，是因为「同构」的价值全在于
-# diff 可被逐行审计：只要清单与实际 diff 不符，审计就失去意义（见文末说明）。
+# 本文件是 run_one_experiment.sh 的同构副本。下面按「差异类别」逐条列出每一处改动的理由，
+# 不写「一共几处」：处数会随注释整理而变，写死的数字过几天就与 diff 对不上，而「同构」的
+# 全部价值就在于 diff 可被逐行审计——清单对不上，审计就失去意义。这里要保证的是：
+# diff 里出现的任何一行都能在下面找到归属与理由；反之，出现清单以外的差异即为改动错误。
+# 审计命令：diff -u scripts/run_one_experiment.sh scripts/run_one_experiment_ekf.sh
 #
-# 【功能性差异 3 处，直接决定实验口径】
+# 【一、改变实验口径：A/B 两组的定义性差异】
 #   F1) S2 启动仿真那一行改用 ekf_test.launch.py。这是 B 组的全部定义：EKF 接管
 #       odom -> base_footprint 这条 TF（xacro 传 publish_odom_tf:=false），差速插件不再发。
 #   F2) 新增 S2.3 relay 启动自检。A 组没有 relay 节点，无对应步骤可做。
+#       为什么必须插在 nav2 之前判：relay 的 on_exit 挂了 Shutdown，标定失败会连带 gzserver
+#       一起退出；若等 S3 才发现，脚本会先以 topic_missing:/scan 报错，把根因伪装成话题缺失。
 #   F3) 新增 S4.7 定位就绪确认（初始位姿补偿 + 快速失败）。事故来源见该段注释：
 #       2026-11-29 15:13 轮，patrol_node 发出 "Publishing Initial Pose" 后 AMCL 始终未收到，
 #       阻塞在 waitUntilNav2Active()，脚本静默空转满 900 s 才超时报废。
@@ -16,24 +20,53 @@
 #       公平性声明：若 A 组后续复现同类故障，应给基线脚本加同一补丁并重跑基线，
 #       不能只让 B 组单方面享受补偿。
 #
-# 【标识性差异 5 处，不改变任何被测行为，仅为让 A/B 日志与提示互不混淆】
-#   I1) 本段文件头说明（基线无此段）。
-#   I2) LOG_DIR 前缀 run_one_ -> run_one_ekf_。只改日志落盘路径；
+# 【二、改变收摊耗时：不改变被测指标，但会改变每轮墙钟时长】
+#   这一组不能归进「不改变任何行为」——被测指标确实不变，可是每轮总耗时会被抬高，
+#   跨轮比较耗时（或按耗时反推是否触发补丁）时必须把这两项算进去。
+#   T1) teardown() 内插入 ros2 daemon stop + sleep 0.5，并置于 rm -rf /dev/shm 之前。
+#       原顺序是反的：wait_topics_gone 为重建图刚把 daemon 拉起来，紧接着就删
+#       /dev/shm/rmw*，等于把活着的 daemon 脚下的共享内存段删掉，它此后长期返回空图，
+#       下一轮 ros2 node list / topic echo 全部读空（171938、171959 两轮 relay_count:0
+#       即此故，标定其实早已成功）。代价：每轮收摊多一次 ros2 CLI 进程启停加 0.5 s 定长等待。
+#   T2) recover_stale() 内同一处修复（同样的顺序问题、同一条注释链）。只在 --clean-only
+#       或 RECOVER=1 真正执行清理时出现，影响范围同样只是这段清理的耗时。
+#   影响范围界定：两处都在巡逻结束、CSV 与真值末点落盘之后执行，故被测指标不受影响；
+#   但「收摊/清理耗时」确实变了，不属于可以忽略的等价改写。
+#
+# 【三、只改日志与提示：不动执行路径】
+#   L1) 标题行的「（B 组 EKF 变体）」与本段文件头说明（基线无此段）。
+#   L2) LOG_DIR 前缀 run_one_ -> run_one_ekf_。只改日志落盘路径；
 #       为什么必须改：A/B 两组的目录时间戳可能落在同一秒，同前缀会写进同一目录，
 #       后跑的 gazebo.log 覆盖先跑的，事后无法分辨哪份属于哪组。
-#   I3) S2 stale 分支的两行 log 提示里的脚本名（提示用户该敲哪个脚本做清理）。
-#   I4) S7 结尾的 log 文本 run_one_experiment -> run_one_experiment_ekf。
-#   I5) log() 追加 tee -a "$LOG_DIR/run.log"。
+#   L3) log() 追加 tee -a "$LOG_DIR/run.log"。
 #       为什么必须改：S4.7 的判定结果（amcl ready / 重发初始位姿）此前只打到终端，
 #       跑完只留下一屏滚动的输出，事后无法复核补丁是否触发。2026-11-29 16:31 那轮
 #       就因此无法判断，只能凭耗时推测。落盘后每一轮的判定链可回看，不改变任何行为。
+#   L4) 日志文案改写（语义等价，只为可分辨、可 grep）：
+#       - S2 残留提示 检测到残留：scan_or_amcl_published -> stale detected: scan_or_amcl_published，
+#         与 fail 的 reason key 同语言，便于 grep 和对照 fail.log。
+#       - S2 启动行 launching gazebo -> launching gazebo (ekf variant)（配合 F1）。
+#       - S7 结尾 run_one_experiment done -> run_one_experiment_ekf done。
+#       - S2 stale 分支两行提示里的脚本名（提示用户该敲哪个脚本做清理），共两处。
+#
+# 【四、删除与注释整理：不含任何逻辑变更】
+#   D1) 删除 wait_for_lifecycle_active() 整个函数。基线里只定义、从未调用（grep 可证），
+#       是死代码；留着反而让人以为某处在等 lifecycle，而 S3 本就只查 action server 存在。
+#   D2) 删除全文的 ##----------xxx---------- 横幅及若干分节注释（路径命名 / PID组 / 运行开关 /
+#       S2 / S3 / S4 / S4.5 / S5 / S6 / S7 / RViz2 / S2.5），职责改由段落首行注释承担。
+#       理由：插入 S2.3、S4.7 之后，原横幅里的步骤编号与 exit 码标注已不再与代码顺序对应，
+#       逐条改编号只会多出一批与实验无关的 diff；且横幅内容与紧随其后的注释重复。
+#   D3) 删除 S3 中「这里只查 action server 存在，不能等 lifecycle…」两行。该结论已在 S4.7
+#       的事故记录里完整展开（patrol 等 /amcl_pose、AMCL 等初始位姿的互等链），两处说明
+#       重叠，合并到一处以免日后只改一边。
+#   D4) 删除 recover_stale() 中「复检：wait_groups_gone 依据本脚本记录的 PID…」一行。
+#       这段说明并入 T2 的注释块；residual_pids 轮询逻辑原样保留，代码未变。
 #
 # 为什么坚持同构而不是给基线脚本加环境变量开关（如 LAUNCH_FILE=）：A 组基线三轮
 #   （run_one_20261128_102926 / 103349 / 103818）之所以能作为对照，前提是它们由
 #   同一份代码跑出来。任何改动基线脚本执行路径的做法都会让这个前提失效。
-#   故另建副本，让 A/B 的差异可以被 diff 直接审计：若两份脚本出现上述六处以外的差异，
+#   故另建副本，让 A/B 的差异可以被 diff 直接审计：若两份脚本出现上述清单以外的差异，
 #   一律视为改动错误，必须先修正再跑实验。做法沿用 gazebo_ekf.sh 已有的「同构便于 diff 审计」约定。
-#   审计命令：diff -u scripts/run_one_experiment.sh scripts/run_one_experiment_ekf.sh
 #
 # 为什么不传 headless:=true（gazebo_ekf.sh 传了）：gazebo_test.launch.py 与
 #   ekf_test.launch.py 都只起 gzserver、不起 gzclient（已逐行核对两份 launch 的

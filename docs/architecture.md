@@ -107,11 +107,15 @@ bash scripts/run_one_experiment.sh --clean-only          # 只清理残留，不
 | 航点数 | 10（`patrol_config.yaml` 的 `target_point`，每点 3 值 x/y/yaw） |
 | 起点 | `initial_point: [0.0, 0.0, 0.0]` |
 
-## 会过期的地方
+## 会过期的地方（2026-12-29 更新）
 
-本文与 README 的流程图都以「EKF 未接入」为前提。EKF 一旦接入主启动，下面三处必须同步改，
-否则文档会变成第二个「写在未来的现状」：
+EKF 已按 B/B′ 路径落地：`launch/ekf_test.launch.py` 把 `/odom` 与 `imu_covariance_fix` 转发的
+`/imu/fixed` 送进 `ekf_node`，由 EKF 发布 `odom → base_footprint`，xacro 解析时传
+`publish_odom_tf:=false` 停掉差速插件的同一条 TF；README 流程图已按这一状态画，该路保持虚线，
+因为主启动 `launch/gazebo_test.launch.py`（`scripts/run_one_experiment.sh` 走这条）不含 EKF，
+基线组仍由插件发 TF，`/imu` 在基线路径上只被 `record_30s.sh` 录进 bag。下面三处只在 EKF 进主启动时才需要改：
 
-1. 流程图里 `/imu` 的虚线变实线，指向 EKF；
-2. `/odom` 的走向改为「Gazebo → EKF → `odom → base_footprint` TF → AMCL」；
-3. `urdf/model.xacro` 的 `publish_odom_tf` 需传 `false`，否则差速插件与 EKF 抢发同一条 TF。
+1. 流程图里 `/imu` → `imu_covariance_fix` → `/imu/fixed` → EKF → TF 这一路虚线变实线；
+2. 基线路径的 `/odom` 走向也改为「Gazebo → EKF → `odom → base_footprint` TF → AMCL」；
+3. `gazebo_test.launch.py` 需同样传 `publish_odom_tf:=false`（目前只有 `ekf_test.launch.py` 传），
+   否则差速插件与 EKF 抢发同一条 TF。

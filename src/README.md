@@ -7,7 +7,7 @@
 | 主线           | `patrol_interfaces`    | 拍照/语音两个自定义 srv                            | `srv/*.srv`                                         |
 | 主线           | `patrol_speech`             | 语音播报节点                                    | `speech_node`                                       |
 | 主线           | `patrol_image`              | 图像抓取/拍照节点                                 | `image_capture_node`                                |
-| 旁路           | `patrol_odom_tf`           | 把 `/odom` 转成 TF 的旁路节点                     | `odom_to_tf`                                        |
+| 旁路           | `patrol_odom_tf`           | IMU 修正旁路：按实测覆盖 `/imu` 协方差、扣除静置零偏后转发 `/imu/fixed`，供 EKF 的 `imu0` 使用 | `imu_covariance_fix`                                |
 | 学习备份（**待定**） | `pkg01_backup_20260808_py` | Python 基础示例备份（话题/TF/导航）                   | —                                                   |
 | 学习备份（**待定**） | `pkg02_backup_20260811`    | C++ 基础示例备份（节点/服务/Action）                  | —                                                   |
 | 第三方          | `rplidar_ros`              | Slamtec 雷达驱动，BSD                          | `launch/`                                           |
